@@ -14,6 +14,7 @@ type Booking = {
 type BookingsResponse = {
   upcoming: Booking[];
   past: Booking[];
+  canceled: Booking[];
 };
 
 function formatDate(value: string) {
@@ -59,7 +60,7 @@ export function BookingsPage() {
 
   const upcoming  = data?.upcoming ?? [];
   const past      = data?.past ?? [];
-  const canceled  = past.filter((b) => b.status === "CANCELLED");
+  const canceled  = data?.canceled ?? [];
 
   const getItems = (): Booking[] => {
     if (activeTab === "upcoming")    return upcoming;

@@ -87,6 +87,7 @@ export function AvailabilityPage() {
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [timezone, setTimezone] = useState<string>("Europe/London");
   const [saving, setSaving] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Editing schedule name inline
@@ -152,6 +153,7 @@ export function AvailabilityPage() {
     try {
       await api.saveAvailability({
         scheduleId: activeScheduleId,
+        timezone,
         name: activeSchedule?.name || "Schedule",
         setDefault: activeSchedule?.isDefault ?? true,
         rules: rules.map(({ id, ...rest }) => rest),
@@ -161,6 +163,23 @@ export function AvailabilityPage() {
       setError(e.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const selectSchedule = async (id: number) => {
+    setSwitching(true);
+    setError(null);
+    try {
+      const data: any = await api.getAvailability(id);
+      setActiveScheduleId(data.activeScheduleId);
+      setRules(data.rules);
+      setOverrides(
+        data.overrides.map((o: any) => ({ ...o, date: o.date.slice(0, 10) }))
+      );
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setSwitching(false);
     }
   };
 
@@ -265,7 +284,7 @@ export function AvailabilityPage() {
           <div className="avail-divider" />
 
           {/* Save */}
-          <button className="btn-save-topbar" onClick={onSave} disabled={saving}>
+          <button className="btn-save-topbar" onClick={onSave} disabled={saving || switching}>
             {saving ? "Saving…" : "Save"}
           </button>
         </div>
@@ -284,7 +303,8 @@ export function AvailabilityPage() {
                   <span>Schedule</span>
                   <select
                     value={activeScheduleId ?? ""}
-                    onChange={(e) => setActiveScheduleId(Number(e.target.value))}
+                    onChange={(e) => selectSchedule(Number(e.target.value))}
+                    disabled={switching || saving}
                   >
                     {schedules.map((s) => (
                       <option key={s.id} value={s.id}>

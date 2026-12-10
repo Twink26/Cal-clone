@@ -1,8 +1,8 @@
 const express = require("express");
 const cors = require("cors");
 const dotenv = require("dotenv");
-const { addMinutes, isBefore } = require("date-fns");
-const { utcToZonedTime, zonedTimeToUtc } = require("date-fns-tz");
+const { addMinutes } = require("date-fns");
+const { fromZonedTime, formatInTimeZone } = require("date-fns-tz");
 const { prisma } = require("./db");
 
 dotenv.config();
@@ -14,6 +14,86 @@ app.use(cors());
 app.use(express.json());
 
 const DEFAULT_USER_ID = 1;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function isValidTimezone(timezone) {
+  if (typeof timezone !== "string" || !timezone) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function nextDate(date) {
+  return new Date(Date.parse(`${date}T00:00:00.000Z`) + DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+}
+
+// Open slots starting in [from, to). Working hours and date overrides are read
+// in the host's timezone. eventType must include its user.
+async function findSlots(db, eventType, from, to) {
+  const hostTimezone = eventType.user.timezone;
+
+  const schedules = await db.availabilitySchedule.findMany({
+    where: { userId: eventType.userId },
+  });
+  const schedule = schedules.find((s) => s.isDefault) || schedules[0];
+  if (!schedule) return [];
+
+  // The host's calendar dates that this time range touches
+  const firstDate = formatInTimeZone(from, hostTimezone, "yyyy-MM-dd");
+  const lastDate = formatInTimeZone(new Date(to - 1), hostTimezone, "yyyy-MM-dd");
+
+  const [rules, overrides, bookings] = await Promise.all([
+    db.availabilityRule.findMany({ where: { scheduleId: schedule.id } }),
+    db.dateOverride.findMany({ where: { scheduleId: schedule.id } }),
+    // Any event type of this host blocks the time
+    db.booking.findMany({
+      where: {
+        status: "CONFIRMED",
+        eventType: { userId: eventType.userId },
+        start: { lt: new Date(+to + eventType.duration * 60 * 1000) },
+        end: { gt: from },
+      },
+    }),
+  ]);
+
+  const now = new Date();
+  const slots = new Map();
+
+  for (let date = firstDate; date <= lastDate; date = nextDate(date)) {
+    const override = overrides.find(
+      (o) => o.date.toISOString().slice(0, 10) === date
+    );
+    if (override && override.isBlocked) continue;
+
+    const dayOfWeek = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+    const windows =
+      override && override.startTime && override.endTime
+        ? [override]
+        : rules.filter((r) => r.dayOfWeek === dayOfWeek);
+
+    for (const window of windows) {
+      let start = fromZonedTime(`${date}T${window.startTime}:00`, hostTimezone);
+      const windowEnd = fromZonedTime(`${date}T${window.endTime}:00`, hostTimezone);
+
+      while (addMinutes(start, eventType.duration) <= windowEnd) {
+        const end = addMinutes(start, eventType.duration);
+        const taken = bookings.some((b) => b.start < end && b.end > start);
+        if (start >= from && start < to && start > now && !taken) {
+          slots.set(+start, { start, end });
+        }
+        start = end;
+      }
+    }
+  }
+
+  return [...slots.values()].sort((a, b) => a.start - b.start);
+}
 
 // Event Types CRUD
 app.get("/api/event-types", async (req, res) => {
@@ -92,8 +172,12 @@ app.get("/api/availability", async (req, res) => {
       orderBy: { id: "asc" },
     });
 
+    const requestedId = Number(req.query.scheduleId);
     let active =
-      schedules.find((s) => s.isDefault) || schedules[0] || null;
+      schedules.find((s) => s.id === requestedId) ||
+      schedules.find((s) => s.isDefault) ||
+      schedules[0] ||
+      null;
 
     // If no schedules exist yet, create a default one without rules.
     if (!active) {
@@ -137,7 +221,10 @@ app.get("/api/availability", async (req, res) => {
 });
 
 app.post("/api/availability", async (req, res) => {
-  const { scheduleId, name, setDefault, rules, overrides } = req.body;
+  const { scheduleId, name, setDefault, rules, overrides, timezone } = req.body;
+  if (timezone !== undefined && !isValidTimezone(timezone)) {
+    return res.status(400).json({ message: "Invalid timezone" });
+  }
   if (!Array.isArray(rules)) {
     return res.status(400).json({ message: "rules must be an array" });
   }
@@ -146,6 +233,13 @@ app.post("/api/availability", async (req, res) => {
   }
 
   try {
+    if (timezone) {
+      await prisma.user.update({
+        where: { id: DEFAULT_USER_ID },
+        data: { timezone },
+      });
+    }
+
     let schedule = null;
 
     if (scheduleId) {
@@ -367,7 +461,15 @@ app.get("/api/bookings", async (req, res) => {
       include: { eventType: true },
       orderBy: { start: "desc" },
     });
-    res.json({ upcoming, past });
+    const canceled = await prisma.booking.findMany({
+      where: {
+        status: "CANCELLED",
+        eventType: { userId: DEFAULT_USER_ID },
+      },
+      include: { eventType: true },
+      orderBy: { start: "desc" },
+    });
+    res.json({ upcoming, past, canceled });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to fetch bookings" });
@@ -401,13 +503,19 @@ app.get("/api/public/event-types/:slug", async (req, res) => {
   }
 });
 
-// Generate available slots for a date
+// Generate available slots for a date in the visitor's timezone
 app.get("/api/public/event-types/:slug/slots", async (req, res) => {
   const { slug } = req.params;
   const { date, timezone = "UTC" } = req.query;
 
-  if (!date) {
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    Number.isNaN(Date.parse(`${date}T00:00:00.000Z`))
+  ) {
     return res.status(400).json({ message: "date query param required (YYYY-MM-DD)" });
+  }
+  if (!isValidTimezone(timezone)) {
+    return res.status(400).json({ message: "Invalid timezone" });
   }
 
   try {
@@ -417,86 +525,9 @@ app.get("/api/public/event-types/:slug/slots", async (req, res) => {
     });
     if (!eventType) return res.status(404).json({ message: "Event type not found" });
 
-    const schedules = await prisma.availabilitySchedule.findMany({
-      where: { userId: eventType.userId },
-    });
-
-    const activeSchedule =
-      schedules.find((s) => s.isDefault) || schedules[0];
-    if (!activeSchedule) return res.json([]);
-
-    const [rules, overrides] = await Promise.all([
-      prisma.availabilityRule.findMany({
-        where: { scheduleId: activeSchedule.id },
-      }),
-      prisma.dateOverride.findMany({
-        where: {
-          scheduleId: activeSchedule.id,
-          date: {
-            equals: new Date(`${date}T00:00:00.000Z`),
-          },
-        },
-      }),
-    ]);
-
-    const targetDate = new Date(`${date}T00:00:00.000Z`);
-    const zoned = utcToZonedTime(targetDate, timezone);
-    const dayOfWeek = zoned.getDay();
-
-    const dayRules = rules.filter((r) => r.dayOfWeek === dayOfWeek);
-    const override = overrides[0] || null;
-
-    if (override && override.isBlocked) {
-      return res.json([]);
-    }
-
-    let windows = dayRules;
-
-    if (override && override.startTime && override.endTime) {
-      windows = [
-        {
-          startTime: override.startTime,
-          endTime: override.endTime,
-        },
-      ];
-    }
-    if (!windows.length) return res.json([]);
-
-    const slots = [];
-    for (const rule of windows) {
-      const [startH, startM] = rule.startTime.split(":").map(Number);
-      const [endH, endM] = rule.endTime.split(":").map(Number);
-
-      let cursor = new Date(zoned);
-      cursor.setHours(startH, startM, 0, 0);
-      const end = new Date(zoned);
-      end.setHours(endH, endM, 0, 0);
-
-      while (isBefore(addMinutes(cursor, eventType.duration), end) || +addMinutes(cursor, eventType.duration) === +end) {
-        const slotStartUtc = zonedTimeToUtc(cursor, timezone);
-        const slotEndUtc = zonedTimeToUtc(addMinutes(cursor, eventType.duration), timezone);
-
-        const overlapping = await prisma.booking.findFirst({
-          where: {
-            eventTypeId: eventType.id,
-            status: "CONFIRMED",
-            OR: [
-              { start: { lt: slotEndUtc }, end: { gt: slotStartUtc } },
-            ],
-          },
-        });
-        if (!overlapping) {
-          slots.push({
-            start: slotStartUtc.toISOString(),
-            end: slotEndUtc.toISOString(),
-          });
-        }
-
-        cursor = addMinutes(cursor, eventType.duration);
-      }
-    }
-
-    res.json(slots);
+    const from = fromZonedTime(`${date}T00:00:00`, timezone);
+    const to = fromZonedTime(`${nextDate(date)}T00:00:00`, timezone);
+    res.json(await findSlots(prisma, eventType, from, to));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to compute slots" });
@@ -507,36 +538,49 @@ app.get("/api/public/event-types/:slug/slots", async (req, res) => {
 app.post("/api/public/event-types/:slug/book", async (req, res) => {
   const { slug } = req.params;
   const { name, email, start, end } = req.body;
-  if (!name || !email || !start || !end) {
-    return res.status(400).json({ message: "Missing required fields" });
+  if (
+    typeof name !== "string" ||
+    !name.trim() ||
+    typeof email !== "string" ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  ) {
+    return res.status(400).json({ message: "A name and a valid email are required" });
   }
+
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+  if (!start || !end || Number.isNaN(+startDate) || Number.isNaN(+endDate)) {
+    return res.status(400).json({ message: "Invalid start or end time" });
+  }
+
   try {
-    const eventType = await prisma.eventType.findUnique({ where: { slug } });
+    const eventType = await prisma.eventType.findUnique({
+      where: { slug },
+      include: { user: true },
+    });
     if (!eventType) return res.status(404).json({ message: "Event type not found" });
 
-    const startDate = new Date(start);
-    const endDate = new Date(end);
+    const booking = await prisma.$transaction(async (tx) => {
+      // One booking at a time per host, so two requests can't take the same time
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${eventType.userId}::int)`;
 
-    const overlapping = await prisma.booking.findFirst({
-      where: {
-        eventTypeId: eventType.id,
-        status: "CONFIRMED",
-        OR: [{ start: { lt: endDate }, end: { gt: startDate } }],
-      },
+      const [slot] = await findSlots(tx, eventType, startDate, new Date(+startDate + 1));
+      if (!slot || +slot.end !== +endDate) return null;
+
+      return tx.booking.create({
+        data: {
+          eventTypeId: eventType.id,
+          name: name.trim(),
+          email: email.trim(),
+          start: startDate,
+          end: endDate,
+        },
+      });
     });
-    if (overlapping) {
-      return res.status(409).json({ message: "Time slot already booked" });
+
+    if (!booking) {
+      return res.status(409).json({ message: "That time is not available" });
     }
-
-    const booking = await prisma.booking.create({
-      data: {
-        eventTypeId: eventType.id,
-        name,
-        email,
-        start: startDate,
-        end: endDate,
-      },
-    });
     res.status(201).json(booking);
   } catch (err) {
     console.error(err);

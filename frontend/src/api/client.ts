@@ -9,8 +9,16 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(text || "Request failed");
+    let message = text;
+    try {
+      message = JSON.parse(text).message || text;
+    } catch {
+      // not JSON, show the text as it is
+    }
+    throw new Error(message || "Request failed");
   }
+  // 204 No Content has no body to parse
+  if (res.status === 204) return undefined as T;
   return res.json();
 }
 
@@ -31,7 +39,12 @@ export const api = {
     request(`/api/event-types/${id}`, { method: "DELETE" }),
 
   // Availability (multiple schedules + overrides)
-  getAvailability: () => request("/api/availability"),
+  getAvailability: (scheduleId?: number) =>
+    request(
+      scheduleId
+        ? `/api/availability?scheduleId=${scheduleId}`
+        : "/api/availability"
+    ),
   saveAvailability: (payload: any) =>
     request("/api/availability", {
       method: "POST",

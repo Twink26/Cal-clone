@@ -20,7 +20,7 @@ export function PublicBookingPage() {
   const navigate = useNavigate();
   const [eventType, setEventType] = useState<EventType | null>(null);
   const [date, setDate] = useState(
-    searchParams.get("date") || new Date().toISOString().slice(0, 10)
+    searchParams.get("date") || new Date().toLocaleDateString("en-CA")
   );
   const [slots, setSlots] = useState<Slot[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
