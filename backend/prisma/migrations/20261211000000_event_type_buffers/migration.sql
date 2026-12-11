@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "EventType" ADD COLUMN     "afterBuffer" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "beforeBuffer" INTEGER NOT NULL DEFAULT 0;

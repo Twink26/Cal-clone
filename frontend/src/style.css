@@ -690,6 +690,34 @@ textarea { resize: vertical; min-height: 80px; }
   letter-spacing: -0.01em;
 }
 .modal-body input:focus { outline: none; border-color: var(--border-focus); }
+
+.modal-body select {
+  background: var(--bg-input);
+  border: 1px solid var(--border-input);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 14px;
+  color: var(--text-primary);
+  width: 100%;
+  cursor: pointer;
+  transition: border-color 150ms;
+}
+.modal-body select:focus { outline: none; border-color: var(--border-focus); }
+
+.buffer-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.buffer-fields .field { margin-bottom: 6px; }
+.buffer-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 18px;
+}
+@media (max-width: 480px) {
+  .buffer-fields { grid-template-columns: 1fr; }
+}
 .modal-body input::placeholder { color: var(--text-faint); }
 
 .description-editor {

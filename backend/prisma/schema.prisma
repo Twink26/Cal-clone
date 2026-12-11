@@ -28,6 +28,8 @@ model EventType {
   title       String
   description String?
   duration    Int
+  beforeBuffer Int     @default(0) // minutes kept free before a meeting
+  afterBuffer  Int     @default(0) // minutes kept free after a meeting
   slug        String   @unique
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

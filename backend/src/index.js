@@ -27,6 +27,22 @@ function isValidTimezone(timezone) {
   }
 }
 
+// Buffers are minutes kept free before and after a meeting
+const BUFFER_OPTIONS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
+const MAX_BUFFER = Math.max(...BUFFER_OPTIONS);
+
+// Returns an error message, or null when both buffers are valid or not given
+function bufferError(body) {
+  for (const key of ["beforeBuffer", "afterBuffer"]) {
+    const value = body[key];
+    if (value === undefined) continue;
+    if (!BUFFER_OPTIONS.includes(value)) {
+      return `${key} must be one of ${BUFFER_OPTIONS.join(", ")} minutes`;
+    }
+  }
+  return null;
+}
+
 function nextDate(date) {
   return new Date(Date.parse(`${date}T00:00:00.000Z`) + DAY_MS)
     .toISOString()
@@ -51,16 +67,31 @@ async function findSlots(db, eventType, from, to) {
   const [rules, overrides, bookings] = await Promise.all([
     db.availabilityRule.findMany({ where: { scheduleId: schedule.id } }),
     db.dateOverride.findMany({ where: { scheduleId: schedule.id } }),
-    // Any event type of this host blocks the time
+    // Any event type of this host blocks the time. Fetch a wider range so
+    // bookings whose buffers reach into this range are included.
     db.booking.findMany({
       where: {
         status: "CONFIRMED",
         eventType: { userId: eventType.userId },
-        start: { lt: new Date(+to + eventType.duration * 60 * 1000) },
-        end: { gt: from },
+        start: {
+          lt: addMinutes(
+            to,
+            eventType.duration + eventType.afterBuffer + MAX_BUFFER
+          ),
+        },
+        end: { gt: addMinutes(from, -(eventType.beforeBuffer + MAX_BUFFER)) },
+      },
+      include: {
+        eventType: { select: { beforeBuffer: true, afterBuffer: true } },
       },
     }),
   ]);
+
+  // A meeting's busy time includes its buffers
+  const busy = bookings.map((b) => ({
+    start: addMinutes(b.start, -b.eventType.beforeBuffer),
+    end: addMinutes(b.end, b.eventType.afterBuffer),
+  }));
 
   const now = new Date();
   const slots = new Map();
@@ -83,7 +114,10 @@ async function findSlots(db, eventType, from, to) {
 
       while (addMinutes(start, eventType.duration) <= windowEnd) {
         const end = addMinutes(start, eventType.duration);
-        const taken = bookings.some((b) => b.start < end && b.end > start);
+        // Neither this meeting's buffers nor another booking's may overlap
+        const busyStart = addMinutes(start, -eventType.beforeBuffer);
+        const busyEnd = addMinutes(end, eventType.afterBuffer);
+        const taken = busy.some((b) => b.start < busyEnd && b.end > busyStart);
         if (start >= from && start < to && start > now && !taken) {
           slots.set(+start, { start, end });
         }
@@ -110,10 +144,13 @@ app.get("/api/event-types", async (req, res) => {
 });
 
 app.post("/api/event-types", async (req, res) => {
-  const { title, description, duration, slug } = req.body;
+  const { title, description, duration, slug, beforeBuffer, afterBuffer } =
+    req.body;
   if (!title || !duration || !slug) {
     return res.status(400).json({ message: "Missing required fields" });
   }
+  const invalid = bufferError(req.body);
+  if (invalid) return res.status(400).json({ message: invalid });
   try {
     const created = await prisma.eventType.create({
       data: {
@@ -121,6 +158,8 @@ app.post("/api/event-types", async (req, res) => {
         description,
         duration,
         slug,
+        beforeBuffer,
+        afterBuffer,
         userId: DEFAULT_USER_ID,
       },
     });
@@ -136,11 +175,14 @@ app.post("/api/event-types", async (req, res) => {
 
 app.put("/api/event-types/:id", async (req, res) => {
   const id = Number(req.params.id);
-  const { title, description, duration, slug } = req.body;
+  const { title, description, duration, slug, beforeBuffer, afterBuffer } =
+    req.body;
+  const invalid = bufferError(req.body);
+  if (invalid) return res.status(400).json({ message: invalid });
   try {
     const updated = await prisma.eventType.update({
       where: { id },
-      data: { title, description, duration, slug },
+      data: { title, description, duration, slug, beforeBuffer, afterBuffer },
     });
     res.json(updated);
   } catch (err) {

@@ -7,8 +7,19 @@ type EventType = {
   description?: string | null;
   duration: number;
   slug: string;
+  beforeBuffer?: number;
+  afterBuffer?: number;
   enabled?: boolean;
 };
+
+const BUFFER_OPTIONS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
+
+function bufferLabel(minutes: number) {
+  if (minutes === 0) return "No buffer time";
+  if (minutes < 60) return `${minutes} minutes`;
+  const hours = minutes / 60;
+  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+}
 
 const emptyForm = {
   title: "",
@@ -142,6 +153,8 @@ function NewEventModal({
     description: editingEvent?.description ?? "",
     duration: editingEvent?.duration ?? 15,
     slug: editingEvent?.slug ?? "",
+    beforeBuffer: editingEvent?.beforeBuffer ?? 0,
+    afterBuffer: editingEvent?.afterBuffer ?? 0,
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -250,6 +263,42 @@ function NewEventModal({
               <span className="duration-suffix">minutes</span>
             </div>
           </div>
+
+          {/* Buffer time */}
+          <div className="buffer-fields">
+            <div className="field">
+              <label htmlFor="before-buffer">Before event</label>
+              <select
+                id="before-buffer"
+                value={form.beforeBuffer}
+                onChange={(e) =>
+                  setForm({ ...form, beforeBuffer: Number(e.target.value) })
+                }
+              >
+                {BUFFER_OPTIONS.map((m) => (
+                  <option key={m} value={m}>{bufferLabel(m)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="after-buffer">After event</label>
+              <select
+                id="after-buffer"
+                value={form.afterBuffer}
+                onChange={(e) =>
+                  setForm({ ...form, afterBuffer: Number(e.target.value) })
+                }
+              >
+                {BUFFER_OPTIONS.map((m) => (
+                  <option key={m} value={m}>{bufferLabel(m)}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="buffer-hint">
+            Time kept free around each meeting, so no one can book right
+            before or after it.
+          </div>
         </div>
 
         {/* Footer */}
@@ -335,6 +384,8 @@ export function EventTypesPage() {
         title: `${et.title} (copy)`,
         description: et.description ?? "",
         duration: et.duration,
+        beforeBuffer: et.beforeBuffer ?? 0,
+        afterBuffer: et.afterBuffer ?? 0,
         slug: unique.slice(0, 80),
       });
       await load();
