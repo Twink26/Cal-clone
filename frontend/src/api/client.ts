@@ -74,6 +74,8 @@ export const api = {
         timezone
       )}`
     ),
+  getBooking: (uid: string) =>
+    request(`/api/public/bookings/${encodeURIComponent(uid)}`),
   createBooking: (slug: string, body: any) =>
     request(`/api/public/event-types/${slug}/book`, {
       method: "POST",

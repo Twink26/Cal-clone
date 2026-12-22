@@ -31,8 +31,11 @@ function isValidTimezone(timezone) {
 const BUFFER_OPTIONS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 const MAX_BUFFER = Math.max(...BUFFER_OPTIONS);
 
-// Returns an error message, or null when both buffers are valid or not given
-function bufferError(body) {
+// Minimum notice: how many minutes ahead a meeting must be booked
+const NOTICE_OPTIONS = [0, 15, 30, 60, 120, 240, 480, 720, 1440, 2880, 10080];
+
+// Returns an error message, or null when the settings given are valid
+function settingsError(body) {
   for (const key of ["beforeBuffer", "afterBuffer"]) {
     const value = body[key];
     if (value === undefined) continue;
@@ -40,8 +43,27 @@ function bufferError(body) {
       return `${key} must be one of ${BUFFER_OPTIONS.join(", ")} minutes`;
     }
   }
+  if (
+    body.minimumNotice !== undefined &&
+    !NOTICE_OPTIONS.includes(body.minimumNotice)
+  ) {
+    return `minimumNotice must be one of ${NOTICE_OPTIONS.join(", ")} minutes`;
+  }
+  if (body.hidden !== undefined && typeof body.hidden !== "boolean") {
+    return "hidden must be true or false";
+  }
   return null;
 }
+
+// A hidden event type can't be viewed or booked by the public
+async function findBookableEventType(slug) {
+  const eventType = await prisma.eventType.findUnique({
+    where: { slug },
+    include: { user: true },
+  });
+  return eventType && !eventType.hidden ? eventType : null;
+}
+const NOT_AVAILABLE = { message: "This event isn't available" };
 
 function nextDate(date) {
   return new Date(Date.parse(`${date}T00:00:00.000Z`) + DAY_MS)
@@ -93,7 +115,8 @@ async function findSlots(db, eventType, from, to) {
     end: addMinutes(b.end, b.eventType.afterBuffer),
   }));
 
-  const now = new Date();
+  // Meetings must start at least the minimum notice from now
+  const earliest = addMinutes(new Date(), eventType.minimumNotice);
   const slots = new Map();
 
   for (let date = firstDate; date <= lastDate; date = nextDate(date)) {
@@ -118,7 +141,7 @@ async function findSlots(db, eventType, from, to) {
         const busyStart = addMinutes(start, -eventType.beforeBuffer);
         const busyEnd = addMinutes(end, eventType.afterBuffer);
         const taken = busy.some((b) => b.start < busyEnd && b.end > busyStart);
-        if (start >= from && start < to && start > now && !taken) {
+        if (start >= from && start < to && start >= earliest && !taken) {
           slots.set(+start, { start, end });
         }
         start = end;
@@ -144,12 +167,20 @@ app.get("/api/event-types", async (req, res) => {
 });
 
 app.post("/api/event-types", async (req, res) => {
-  const { title, description, duration, slug, beforeBuffer, afterBuffer } =
-    req.body;
+  const {
+    title,
+    description,
+    duration,
+    slug,
+    beforeBuffer,
+    afterBuffer,
+    minimumNotice,
+    hidden,
+  } = req.body;
   if (!title || !duration || !slug) {
     return res.status(400).json({ message: "Missing required fields" });
   }
-  const invalid = bufferError(req.body);
+  const invalid = settingsError(req.body);
   if (invalid) return res.status(400).json({ message: invalid });
   try {
     const created = await prisma.eventType.create({
@@ -160,6 +191,8 @@ app.post("/api/event-types", async (req, res) => {
         slug,
         beforeBuffer,
         afterBuffer,
+        minimumNotice,
+        hidden,
         userId: DEFAULT_USER_ID,
       },
     });
@@ -175,14 +208,31 @@ app.post("/api/event-types", async (req, res) => {
 
 app.put("/api/event-types/:id", async (req, res) => {
   const id = Number(req.params.id);
-  const { title, description, duration, slug, beforeBuffer, afterBuffer } =
-    req.body;
-  const invalid = bufferError(req.body);
+  const {
+    title,
+    description,
+    duration,
+    slug,
+    beforeBuffer,
+    afterBuffer,
+    minimumNotice,
+    hidden,
+  } = req.body;
+  const invalid = settingsError(req.body);
   if (invalid) return res.status(400).json({ message: invalid });
   try {
     const updated = await prisma.eventType.update({
       where: { id },
-      data: { title, description, duration, slug, beforeBuffer, afterBuffer },
+      data: {
+        title,
+        description,
+        duration,
+        slug,
+        beforeBuffer,
+        afterBuffer,
+        minimumNotice,
+        hidden,
+      },
     });
     res.json(updated);
   } catch (err) {
@@ -536,9 +586,15 @@ app.post("/api/bookings/:id/cancel", async (req, res) => {
 app.get("/api/public/event-types/:slug", async (req, res) => {
   const { slug } = req.params;
   try {
-    const eventType = await prisma.eventType.findUnique({ where: { slug } });
-    if (!eventType) return res.status(404).json({ message: "Event type not found" });
-    res.json(eventType);
+    const eventType = await findBookableEventType(slug);
+    if (!eventType) return res.status(404).json(NOT_AVAILABLE);
+    res.json({
+      title: eventType.title,
+      description: eventType.description,
+      duration: eventType.duration,
+      slug: eventType.slug,
+      hostName: eventType.user.name,
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to fetch event type" });
@@ -561,11 +617,8 @@ app.get("/api/public/event-types/:slug/slots", async (req, res) => {
   }
 
   try {
-    const eventType = await prisma.eventType.findUnique({
-      where: { slug },
-      include: { user: true },
-    });
-    if (!eventType) return res.status(404).json({ message: "Event type not found" });
+    const eventType = await findBookableEventType(slug);
+    if (!eventType) return res.status(404).json(NOT_AVAILABLE);
 
     const from = fromZonedTime(`${date}T00:00:00`, timezone);
     const to = fromZonedTime(`${nextDate(date)}T00:00:00`, timezone);
@@ -596,11 +649,8 @@ app.post("/api/public/event-types/:slug/book", async (req, res) => {
   }
 
   try {
-    const eventType = await prisma.eventType.findUnique({
-      where: { slug },
-      include: { user: true },
-    });
-    if (!eventType) return res.status(404).json({ message: "Event type not found" });
+    const eventType = await findBookableEventType(slug);
+    if (!eventType) return res.status(404).json(NOT_AVAILABLE);
 
     const booking = await prisma.$transaction(async (tx) => {
       // One booking at a time per host, so two requests can't take the same time
@@ -627,6 +677,32 @@ app.post("/api/public/event-types/:slug/book", async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to create booking" });
+  }
+});
+
+// One booking, for its confirmation page. Looked up by its random uid, so
+// links can't be guessed from booking numbers.
+app.get("/api/public/bookings/:uid", async (req, res) => {
+  try {
+    const booking = await prisma.booking.findUnique({
+      where: { uid: req.params.uid },
+      include: { eventType: { include: { user: true } } },
+    });
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+    res.json({
+      uid: booking.uid,
+      name: booking.name,
+      email: booking.email,
+      start: booking.start,
+      end: booking.end,
+      status: booking.status,
+      title: booking.eventType.title,
+      duration: booking.eventType.duration,
+      hostName: booking.eventType.user.name,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to fetch booking" });
   }
 });
 

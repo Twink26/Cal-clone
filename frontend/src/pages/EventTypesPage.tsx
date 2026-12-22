@@ -9,8 +9,24 @@ type EventType = {
   slug: string;
   beforeBuffer?: number;
   afterBuffer?: number;
+  minimumNotice?: number;
+  hidden?: boolean;
   enabled?: boolean;
 };
+
+const NOTICE_OPTIONS = [0, 15, 30, 60, 120, 240, 480, 720, 1440, 2880, 10080];
+
+function noticeLabel(minutes: number) {
+  if (minutes === 0) return "No minimum";
+  if (minutes < 60) return `${minutes} minutes`;
+  if (minutes < 1440) {
+    const hours = minutes / 60;
+    return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  }
+  if (minutes === 10080) return "1 week";
+  const days = minutes / 1440;
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
 
 const BUFFER_OPTIONS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 
@@ -155,6 +171,7 @@ function NewEventModal({
     slug: editingEvent?.slug ?? "",
     beforeBuffer: editingEvent?.beforeBuffer ?? 0,
     afterBuffer: editingEvent?.afterBuffer ?? 0,
+    minimumNotice: editingEvent?.minimumNotice ?? 120,
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -299,6 +316,26 @@ function NewEventModal({
             Time kept free around each meeting, so no one can book right
             before or after it.
           </div>
+
+          {/* Minimum notice */}
+          <div className="field">
+            <label htmlFor="minimum-notice">Minimum notice</label>
+            <select
+              id="minimum-notice"
+              value={form.minimumNotice}
+              onChange={(e) =>
+                setForm({ ...form, minimumNotice: Number(e.target.value) })
+              }
+            >
+              {NOTICE_OPTIONS.map((m) => (
+                <option key={m} value={m}>{noticeLabel(m)}</option>
+              ))}
+            </select>
+          </div>
+          <div className="buffer-hint">
+            How far ahead people must book. With 2 hours, no one can book a
+            meeting that starts in the next 2 hours.
+          </div>
         </div>
 
         {/* Footer */}
@@ -347,8 +384,7 @@ export function EventTypesPage() {
     setLoading(true);
     try {
       const data = await api.getEventTypes();
-      // attach enabled flag defaulting to true
-      setEventTypes(data.map((et: EventType) => ({ ...et, enabled: et.enabled ?? true })));
+      setEventTypes(data.map((et: EventType) => ({ ...et, enabled: !et.hidden })));
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -386,6 +422,7 @@ export function EventTypesPage() {
         duration: et.duration,
         beforeBuffer: et.beforeBuffer ?? 0,
         afterBuffer: et.afterBuffer ?? 0,
+        minimumNotice: et.minimumNotice ?? 120,
         slug: unique.slice(0, 80),
       });
       await load();
@@ -394,10 +431,25 @@ export function EventTypesPage() {
     }
   };
 
-  const toggleEnabled = (id: number) => {
-    setEventTypes((prev) =>
-      prev.map((et) => (et.id === id ? { ...et, enabled: !et.enabled } : et))
-    );
+  const toggleEnabled = async (id: number) => {
+    const target = eventTypes.find((et) => et.id === id);
+    if (!target) return;
+    const enabled = !target.enabled;
+    const setEnabled = (value: boolean) =>
+      setEventTypes((prev) =>
+        prev.map((et) =>
+          et.id === id ? { ...et, enabled: value, hidden: !value } : et
+        )
+      );
+
+    setError(null);
+    setEnabled(enabled); // show the change straight away
+    try {
+      await api.updateEventType(id, { hidden: !enabled });
+    } catch (e: any) {
+      setEnabled(!enabled); // put it back if saving failed
+      setError(e.message || "Could not update event type");
+    }
   };
 
   const filtered = eventTypes.filter((et) =>
@@ -511,7 +563,8 @@ export function EventTypesPage() {
                     <input
                       type="checkbox"
                       checked={!!et.enabled}
-                      onChange={() => toggleEnabled(et.id)}
+                      onChange={() => void toggleEnabled(et.id)}
+                      aria-label={et.enabled ? "Hide from booking" : "Allow booking"}
                     />
                     <span className="switch-slider" />
                   </label>

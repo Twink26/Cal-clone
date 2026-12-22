@@ -41,7 +41,7 @@ export default function App() {
       />
 
       <Route path="/book/:slug" element={<PublicBookingPage />} />
-      <Route path="/confirm" element={<BookingConfirmationPage />} />
+      <Route path="/booking/:uid" element={<BookingConfirmationPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

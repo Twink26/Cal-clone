@@ -30,6 +30,8 @@ model EventType {
   duration    Int
   beforeBuffer Int     @default(0) // minutes kept free before a meeting
   afterBuffer  Int     @default(0) // minutes kept free after a meeting
+  minimumNotice Int    @default(120) // minutes ahead a meeting must be booked
+  hidden      Boolean  @default(false) // hidden event types can't be booked
   slug        String   @unique
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -69,6 +71,7 @@ model DateOverride {
 
 model Booking {
   id          Int           @id @default(autoincrement())
+  uid         String        @unique @default(dbgenerated("(gen_random_uuid())::text")) // random id for the guest's link
   eventTypeId Int
   eventType   EventType     @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
   name        String

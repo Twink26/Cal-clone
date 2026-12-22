@@ -7,12 +7,23 @@ type EventType = {
   description?: string | null;
   duration: number;
   slug: string;
+  hostName?: string;
 };
 
 type Slot = {
   start: string;
   end: string;
 };
+
+function initials(name?: string) {
+  if (!name) return "";
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+}
 
 export function PublicBookingPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -57,17 +68,13 @@ export function PublicBookingPage() {
     e.preventDefault();
     if (!slug || !selectedSlot) return;
     try {
-      const booking = await api.createBooking(slug, {
+      const booking: any = await api.createBooking(slug, {
         name,
         email,
         start: selectedSlot.start,
         end: selectedSlot.end,
       });
-      navigate(
-        `/confirm?slug=${slug}&id=${booking.id}&start=${booking.start}&end=${booking.end}&title=${encodeURIComponent(
-          eventType?.title || ""
-        )}`
-      );
+      navigate(`/booking/${booking.uid}`);
     } catch (e: any) {
       setError(e.message || "Failed to create booking");
     }
@@ -87,9 +94,9 @@ export function PublicBookingPage() {
     <div className="public-shell">
       <div className="public-card">
         <div className="public-header">
-          <div className="avatar-circle">DA</div>
+          <div className="avatar-circle">{initials(eventType.hostName)}</div>
           <div>
-            <div className="muted-small">Default Admin</div>
+            <div className="muted-small">{eventType.hostName}</div>
             <h1 className="public-title">{eventType.title}</h1>
             <div className="muted-small">
               {eventType.duration} min · {timezone}
