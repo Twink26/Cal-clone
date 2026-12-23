@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
+import { MonthCalendar, shiftMonth, todayDate } from "../components/MonthCalendar";
 
 type EventType = {
   title: string;
@@ -30,9 +31,16 @@ export function PublicBookingPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const [eventType, setEventType] = useState<EventType | null>(null);
+  const dateFromLink = searchParams.get("date");
   const [date, setDate] = useState(
-    searchParams.get("date") || new Date().toLocaleDateString("en-CA")
+    dateFromLink && dateFromLink >= todayDate() ? dateFromLink : todayDate()
   );
+  const [month, setMonth] = useState(date.slice(0, 7));
+  const [availableDays, setAvailableDays] = useState<Set<string>>(new Set());
+  const [loadingDays, setLoadingDays] = useState(false);
+  // Until the guest picks a day, jump to the first day with open times
+  const guestPicked = useRef(!!dateFromLink);
+  const advancedMonth = useRef(false);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [name, setName] = useState("");
@@ -50,6 +58,42 @@ export function PublicBookingPage() {
       .then(setEventType)
       .catch((e) => setError(e.message));
   }, [slug]);
+
+  useEffect(() => {
+    if (!slug) return;
+    let current = true;
+    setLoadingDays(true);
+    api
+      .getAvailableDays(slug, month, timezone)
+      .then(({ days }) => {
+        if (!current) return;
+        setAvailableDays(new Set(days));
+        if (guestPicked.current) return;
+        if (days.length > 0) {
+          if (!days.includes(date)) setDate(days[0]);
+        } else if (!advancedMonth.current) {
+          // Nothing left this month: look at next month once
+          advancedMonth.current = true;
+          setMonth(shiftMonth(month, 1));
+        }
+      })
+      .catch((e) => current && setError(e.message))
+      .finally(() => current && setLoadingDays(false));
+    return () => {
+      current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, month, timezone]);
+
+  const pickDate = (value: string) => {
+    guestPicked.current = true;
+    setDate(value);
+  };
+
+  const changeMonth = (value: string) => {
+    guestPicked.current = true;
+    setMonth(value);
+  };
 
   useEffect(() => {
     if (!slug) return;
@@ -106,17 +150,27 @@ export function PublicBookingPage() {
         <div className="public-layout">
           <div className="public-column">
             <h3 className="section-title">Select a date</h3>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
+            <MonthCalendar
+              month={month}
+              selectedDate={date}
+              availableDays={availableDays}
+              loading={loadingDays}
+              onSelectDate={pickDate}
+              onChangeMonth={changeMonth}
             />
-            <p className="muted-small">
+            <p className="muted-small cal-tz-note">
               Times shown in your timezone ({timezone}).
             </p>
           </div>
           <div className="public-column">
-            <h3 className="section-title">Select a time</h3>
+            <h3 className="section-title">
+              {new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+                timeZone: "UTC",
+              })}
+            </h3>
             {loadingSlots ? (
               <div className="muted">Loading time slots…</div>
             ) : slots.length === 0 ? (
@@ -153,6 +207,7 @@ export function PublicBookingPage() {
               <label className="field">
                 <span>Name</span>
                 <input
+                  type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}

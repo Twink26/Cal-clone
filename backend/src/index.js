@@ -638,6 +638,45 @@ app.get("/api/public/event-types/:slug/slots", async (req, res) => {
   }
 });
 
+// Days in a month (in the visitor's timezone) that have at least one open slot
+app.get("/api/public/event-types/:slug/available-days", async (req, res) => {
+  const { slug } = req.params;
+  const { month, timezone = "UTC" } = req.query;
+
+  if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    return res.status(400).json({ message: "month query param required (YYYY-MM)" });
+  }
+  if (!isValidTimezone(timezone)) {
+    return res.status(400).json({ message: "Invalid timezone" });
+  }
+
+  try {
+    const eventType = await findBookableEventType(slug);
+    if (!eventType) return res.status(404).json(NOT_AVAILABLE);
+
+    const [year, monthNumber] = month.split("-").map(Number);
+    const next =
+      monthNumber === 12
+        ? `${year + 1}-01`
+        : `${year}-${String(monthNumber + 1).padStart(2, "0")}`;
+
+    const from = fromZonedTime(`${month}-01T00:00:00`, timezone);
+    const to = fromZonedTime(`${next}-01T00:00:00`, timezone);
+    if (to <= new Date()) return res.json({ days: [] });
+
+    const slots = await findSlots(prisma, eventType, from, to);
+    const days = [
+      ...new Set(
+        slots.map((slot) => formatInTimeZone(slot.start, timezone, "yyyy-MM-dd"))
+      ),
+    ];
+    res.json({ days });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to compute available days" });
+  }
+});
+
 // Create booking
 app.post("/api/public/event-types/:slug/book", async (req, res) => {
   const { slug } = req.params;

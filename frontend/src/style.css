@@ -1237,6 +1237,85 @@ textarea { resize: vertical; min-height: 80px; }
   gap: 12px;
 }
 
+/* Month calendar on the booking page */
+.cal { transition: opacity 150ms; }
+.cal.loading { opacity: 0.5; }
+.cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.cal-month { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.cal-nav { display: flex; gap: 4px; }
+.cal-nav-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.cal-nav-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.cal-nav-btn:disabled { opacity: 0.3; cursor: default; }
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.cal-weekday {
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 4px 0;
+}
+.cal-day {
+  position: relative;
+  aspect-ratio: 1;
+  min-height: 34px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-faint);
+  font-family: inherit;
+  font-size: 13px;
+}
+.cal-day.available {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.cal-day.available:hover { background: #3a3a3a; }
+.cal-day.selected,
+.cal-day.selected:hover {
+  background: var(--bg-btn-white);
+  color: var(--text-on-white);
+}
+.cal-day.today::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.cal-day:focus-visible,
+.cal-nav-btn:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 1px;
+}
+.cal-tz-note { margin-top: 12px; }
+
 .slots-grid {
   display: flex;
   flex-wrap: wrap;

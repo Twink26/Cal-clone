@@ -111,6 +111,12 @@ export const api = {
         timezone
       )}`
     ),
+  getAvailableDays: (slug: string, month: string, timezone: string) =>
+    request<{ days: string[] }>(
+      `/api/public/event-types/${slug}/available-days?month=${month}&timezone=${encodeURIComponent(
+        timezone
+      )}`
+    ),
   getBooking: (uid: string) =>
     request(`/api/public/bookings/${encodeURIComponent(uid)}`),
   createBooking: (slug: string, body: any) =>
