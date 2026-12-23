@@ -1,12 +1,37 @@
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:4000";
 
+const TOKEN_KEY = "adminToken";
+
+let passwordRequired = false;
+
+// The admin sign-in token, kept in this browser until it expires
+export const auth = {
+  // Whether the server has an admin password set (from /api/auth/check)
+  isRequired: () => passwordRequired,
+  setRequired: (value: boolean) => {
+    passwordRequired = value;
+  },
+  getToken: () => localStorage.getItem(TOKEN_KEY),
+  setToken: (token: string) => localStorage.setItem(TOKEN_KEY, token),
+  signOut: () => {
+    localStorage.removeItem(TOKEN_KEY);
+    window.dispatchEvent(new Event("admin-signed-out"));
+  },
+};
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const token = auth.getToken();
   const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
     headers: {
       "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    ...options,
   });
+  // An expired or wrong token on an admin page: go back to sign-in
+  if (res.status === 401 && !path.startsWith("/api/auth/") && token) {
+    auth.signOut();
+  }
   if (!res.ok) {
     const text = await res.text();
     let message = text;
@@ -15,7 +40,11 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     } catch {
       // not JSON, show the text as it is
     }
-    throw new Error(message || "Request failed");
+    const error = new Error(message || "Request failed") as Error & {
+      status?: number;
+    };
+    error.status = res.status;
+    throw error;
   }
   // 204 No Content has no body to parse
   if (res.status === 204) return undefined as T;
@@ -23,6 +52,14 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  // Admin sign-in
+  login: (password: string) =>
+    request<{ token: string; expires: number }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+  checkAuth: () => request<{ required: boolean }>("/api/auth/check"),
+
   // Event types
   getEventTypes: () => request("/api/event-types"),
   createEventType: (body: any) =>

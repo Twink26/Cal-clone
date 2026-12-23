@@ -4,14 +4,23 @@ const dotenv = require("dotenv");
 const { addMinutes } = require("date-fns");
 const { fromZonedTime, formatInTimeZone } = require("date-fns-tz");
 const { prisma } = require("./db");
+const { login, requireAdmin, check, isPasswordSet } = require("./auth");
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 4000;
 
+// Hosts like Render sit behind a proxy; this gives login limits the real address
+app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json());
+
+// When ADMIN_PASSWORD is set, admin routes need a sign-in token.
+// /api/public/* always stays open for guests.
+app.use("/api", requireAdmin);
+app.post("/api/auth/login", login);
+app.get("/api/auth/check", check);
 
 const DEFAULT_USER_ID = 1;
 
@@ -712,5 +721,8 @@ app.get("/", (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`API server listening on port ${PORT}`);
+  if (!isPasswordSet()) {
+    console.log("ADMIN_PASSWORD isn't set, so the admin pages need no login.");
+  }
 });
 

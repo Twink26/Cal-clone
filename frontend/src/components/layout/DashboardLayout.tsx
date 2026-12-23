@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { auth } from "../../api/client";
 
 type Props = {
   children: React.ReactNode;
@@ -128,6 +129,16 @@ export function DashboardLayout({ children, hideTopbar = false }: Props) {
             <NavIcon path="M10 2H6a1 1 0 00-1 1v2H3a1 1 0 00-1 1v7a1 1 0 001 1h10a1 1 0 001-1V6a1 1 0 00-1-1h-2V3a1 1 0 00-1-1z" />
             Copy public page link
           </a>
+          {auth.isRequired() && (
+            <button
+              type="button"
+              className="sidebar-link sidebar-link-btn"
+              onClick={() => auth.signOut()}
+            >
+              <NavIcon path="M6 14H3a1 1 0 01-1-1V3a1 1 0 011-1h3M11 11l3-3-3-3M14 8H6" />
+              Sign out
+            </button>
+          )}
         </div>
       </aside>
 

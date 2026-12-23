@@ -53,7 +53,10 @@ In `backend/.env`, set a valid `DATABASE_URL`, e.g.:
 
 ```env
 DATABASE_URL="postgresql://USER:PASSWORD@localhost:5432/calclone?schema=public"
+ADMIN_PASSWORD="choose-a-long-password"
 ```
+
+`ADMIN_PASSWORD` is optional. Leave it out and the admin pages (event types, availability, bookings) open with no login, as the assignment asks. Set it and they need that password; public booking pages never do.
 
 Create the database (`calclone` in this example) in Postgres if it does not exist.
 
@@ -128,7 +131,7 @@ Open the app at the URL Vite prints (usually `http://localhost:5173`).
 
 ## Usage
 
-- **Admin dashboard (no auth in this demo)**
+- **Admin dashboard (no login unless `ADMIN_PASSWORD` is set)**
   - `/` – Event Types
   - `/availability` – Weekly availability editor
   - `/bookings` – Upcoming + past bookings
@@ -145,6 +148,7 @@ The dashboard assumes the default admin user (ID 1) is “logged in”.
 - **Backend**
   - Deploy `backend/` to a Node-friendly platform (Render, Railway, Fly.io, etc.)
   - Provision a managed PostgreSQL database and set `DATABASE_URL` as an environment variable
+  - Optionally set `ADMIN_PASSWORD` to protect the admin pages and API
 - **Frontend**
   - Deploy `frontend/` to Vercel/Netlify as a static SPA
   - Set `VITE_API_URL` environment variable to your deployed backend URL
@@ -153,7 +157,7 @@ The dashboard assumes the default admin user (ID 1) is “logged in”.
 
 ## Assumptions & Limitations
 
-- Single default user; no authentication in this version
+- Single default user; login is one optional admin password (`ADMIN_PASSWORD`), not user accounts
 - No email sending implemented (confirmation page simulates this)
 - No advanced features like rescheduling, buffers, or question templates yet, but the schema and API are organized so you can extend them.
 

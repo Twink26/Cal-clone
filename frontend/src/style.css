@@ -1088,6 +1088,33 @@ textarea { resize: vertical; min-height: 80px; }
   color: var(--text-secondary);
 }
 
+/* Admin sign-in */
+.public-card.login-card {
+  max-width: 380px;
+  margin-top: 80px;
+  padding: 28px 24px;
+}
+.login-sub {
+  margin: 6px 0 20px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.login-card .field input {
+  background: var(--bg-input);
+  border: 1px solid var(--border-input);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 14px;
+  color: var(--text-primary);
+  width: 100%;
+}
+.login-card .field input:focus { outline: none; border-color: var(--border-focus); }
+.login-card .alert-error { margin-top: 12px; }
+.login-btn { width: 100%; margin-top: 16px; justify-content: center; }
+@media (max-width: 480px) {
+  .public-card.login-card { margin-top: 24px; }
+}
+
 /* Booking confirmation */
 .public-card.confirm-card {
   max-width: 520px;

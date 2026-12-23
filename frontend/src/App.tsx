@@ -1,6 +1,7 @@
 import React from "react";
 import { Route, Routes, Navigate } from "react-router-dom";
 import { DashboardLayout } from "./components/layout/DashboardLayout";
+import { RequireAdmin } from "./components/RequireAdmin";
 import { EventTypesPage } from "./pages/EventTypesPage";
 import { AvailabilityPage } from "./pages/AvailabilityPage";
 import { BookingsPage } from "./pages/BookingsPage";
@@ -14,9 +15,11 @@ export default function App() {
       <Route
         path="/"
         element={
+          <RequireAdmin>
           <DashboardLayout hideTopbar>
             <EventTypesPage />
           </DashboardLayout>
+          </RequireAdmin>
         }
       />
 
@@ -24,9 +27,11 @@ export default function App() {
       <Route
         path="/availability"
         element={
+          <RequireAdmin>
           <DashboardLayout hideTopbar>
             <AvailabilityPage />
           </DashboardLayout>
+          </RequireAdmin>
         }
       />
 
@@ -34,9 +39,11 @@ export default function App() {
       <Route
         path="/bookings"
         element={
+          <RequireAdmin>
           <DashboardLayout hideTopbar>
             <BookingsPage />
           </DashboardLayout>
+          </RequireAdmin>
         }
       />
 
