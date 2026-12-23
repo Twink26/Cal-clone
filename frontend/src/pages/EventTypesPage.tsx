@@ -14,6 +14,15 @@ type EventType = {
   enabled?: boolean;
 };
 
+// Turn any text into a URL slug: "Quick Chat!" -> "quick-chat"
+function toSlug(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 80);
+}
+
 const NOTICE_OPTIONS = [0, 15, 30, 60, 120, 240, 480, 720, 1440, 2880, 10080];
 
 function noticeLabel(minutes: number) {
@@ -36,13 +45,6 @@ function bufferLabel(minutes: number) {
   const hours = minutes / 60;
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
-
-const emptyForm = {
-  title: "",
-  description: "",
-  duration: 15,
-  slug: "",
-};
 
 // ── Icons ──────────────────────────────────────────────────────────
 const IconExternal = () => (
@@ -175,6 +177,13 @@ function NewEventModal({
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // While creating, the URL follows the title until it's edited by hand
+  const [slugEdited, setSlugEdited] = useState(!!editingEvent);
+
+  const durationValid =
+    Number.isInteger(form.duration) && form.duration >= 5 && form.duration <= 720;
+  const canSave =
+    !saving && form.title.trim() !== "" && form.slug !== "" && durationValid;
 
   const onSubmit = async () => {
     setError(null);
@@ -218,7 +227,13 @@ function NewEventModal({
               type="text"
               placeholder="Quick chat"
               value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  title: e.target.value,
+                  slug: slugEdited ? form.slug : toSlug(e.target.value).replace(/-+$/, ""),
+                })
+              }
             />
           </div>
 
@@ -232,10 +247,12 @@ function NewEventModal({
                 type="text"
                 placeholder="quick-chat"
                 value={form.slug}
-                onChange={(e) =>
-                  // Spaces aren't allowed in links
-                  setForm({ ...form, slug: e.target.value.replace(/\s+/g, "-") })
-                }
+                onChange={(e) => {
+                  // Links only use lowercase letters, numbers and dashes
+                  setSlugEdited(true);
+                  setForm({ ...form, slug: toSlug(e.target.value) });
+                }}
+                onBlur={() => setForm({ ...form, slug: form.slug.replace(/-+$/, "") })}
               />
             </div>
           </div>
@@ -276,9 +293,11 @@ function NewEventModal({
               <input
                 type="number"
                 min={5}
+                max={720}
                 step={5}
                 value={form.duration}
                 onChange={(e) => setForm({ ...form, duration: Number(e.target.value) })}
+                aria-invalid={!durationValid}
               />
               <span className="duration-suffix">minutes</span>
             </div>
@@ -350,7 +369,10 @@ function NewEventModal({
             type="button"
             className="btn-primary"
             onClick={onSubmit}
-            disabled={saving || !form.title.trim()}
+            disabled={!canSave}
+            title={
+              durationValid ? undefined : "Duration must be 5 to 720 minutes"
+            }
           >
             {saving ? "Saving…" : "Continue"}
           </button>

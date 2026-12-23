@@ -2,6 +2,99 @@ const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:4000";
 
 const TOKEN_KEY = "adminToken";
 
+// Shapes of what the API returns
+export type EventType = {
+  id: number;
+  title: string;
+  description: string | null;
+  duration: number;
+  slug: string;
+  beforeBuffer: number;
+  afterBuffer: number;
+  minimumNotice: number;
+  hidden: boolean;
+};
+
+export type EventTypeInput = Partial<Omit<EventType, "id">>;
+
+export type Rule = {
+  id?: number;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+};
+
+export type DateOverride = {
+  id?: number;
+  date: string; // ISO date from the server
+  isBlocked: boolean;
+  startTime: string | null;
+  endTime: string | null;
+};
+
+export type ScheduleSummary = { id: number; name: string; isDefault: boolean };
+
+export type Availability = {
+  timezone: string;
+  schedules: ScheduleSummary[];
+  activeScheduleId: number;
+  rules: Rule[];
+  overrides: DateOverride[];
+};
+
+export type CreatedSchedule = {
+  schedule: ScheduleSummary;
+  rules: Rule[];
+  overrides: DateOverride[];
+};
+
+export type BookingStatus = "CONFIRMED" | "CANCELLED";
+
+export type BookingRow = {
+  id: number;
+  name: string;
+  email: string;
+  start: string;
+  end: string;
+  status: BookingStatus;
+  eventType: { title: string };
+};
+
+export type Bookings = {
+  upcoming: BookingRow[];
+  past: BookingRow[];
+  canceled: BookingRow[];
+};
+
+export type PublicEventType = {
+  title: string;
+  description: string | null;
+  duration: number;
+  slug: string;
+  hostName: string;
+};
+
+export type Slot = { start: string; end: string };
+
+export type CreatedBooking = {
+  id: number;
+  uid: string;
+  start: string;
+  end: string;
+};
+
+export type BookingDetails = {
+  uid: string;
+  name: string;
+  email: string;
+  start: string;
+  end: string;
+  status: BookingStatus;
+  title: string;
+  duration: number;
+  hostName: string;
+};
+
 let passwordRequired = false;
 
 // The admin sign-in token, kept in this browser until it expires
@@ -64,23 +157,23 @@ export const api = {
     request<{ name: string; email: string; timezone: string }>("/api/profile"),
 
   // Event types
-  getEventTypes: () => request("/api/event-types"),
-  createEventType: (body: any) =>
-    request("/api/event-types", {
+  getEventTypes: () => request<EventType[]>("/api/event-types"),
+  createEventType: (body: EventTypeInput) =>
+    request<EventType>("/api/event-types", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateEventType: (id: number, body: any) =>
-    request(`/api/event-types/${id}`, {
+  updateEventType: (id: number, body: EventTypeInput) =>
+    request<EventType>(`/api/event-types/${id}`, {
       method: "PUT",
       body: JSON.stringify(body),
     }),
   deleteEventType: (id: number) =>
-    request(`/api/event-types/${id}`, { method: "DELETE" }),
+    request<void>(`/api/event-types/${id}`, { method: "DELETE" }),
 
   // Availability (multiple schedules + overrides)
   getAvailability: (scheduleId?: number) =>
-    request(
+    request<Availability>(
       scheduleId
         ? `/api/availability?scheduleId=${scheduleId}`
         : "/api/availability"
@@ -90,26 +183,26 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  createSchedule: (body: any) =>
-    request("/api/availability/schedules", {
+  createSchedule: (body: { name?: string; cloneFromId?: number; setDefault?: boolean }) =>
+    request<CreatedSchedule>("/api/availability/schedules", {
       method: "POST",
       body: JSON.stringify(body),
     }),
   deleteSchedule: (id: number) =>
-    request(`/api/availability/schedules/${id}`, {
+    request<void>(`/api/availability/schedules/${id}`, {
       method: "DELETE",
     }),
 
   // Bookings dashboard
-  getBookings: () => request("/api/bookings"),
+  getBookings: () => request<Bookings>("/api/bookings"),
   cancelBooking: (id: number) =>
     request(`/api/bookings/${id}/cancel`, { method: "POST" }),
 
   // Public booking
   getEventTypePublic: (slug: string) =>
-    request(`/api/public/event-types/${slug}`),
+    request<PublicEventType>(`/api/public/event-types/${slug}`),
   getSlots: (slug: string, date: string, timezone: string) =>
-    request(
+    request<Slot[]>(
       `/api/public/event-types/${slug}/slots?date=${date}&timezone=${encodeURIComponent(
         timezone
       )}`
@@ -121,9 +214,9 @@ export const api = {
       )}`
     ),
   getBooking: (uid: string) =>
-    request(`/api/public/bookings/${encodeURIComponent(uid)}`),
-  createBooking: (slug: string, body: any) =>
-    request(`/api/public/event-types/${slug}/book`, {
+    request<BookingDetails>(`/api/public/bookings/${encodeURIComponent(uid)}`),
+  createBooking: (slug: string, body: { name: string; email: string; start: string; end: string }) =>
+    request<CreatedBooking>(`/api/public/event-types/${slug}/book`, {
       method: "POST",
       body: JSON.stringify(body),
     }),

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { useEffect, useState } from "react";
+import { api, type DateOverride } from "../api/client";
 
 type Rule = {
   id?: number;
@@ -21,6 +21,17 @@ type Override = {
   startTime?: string;
   endTime?: string;
 };
+
+// The server sends dates as ISO strings and empty times as null
+function toOverride(o: DateOverride): Override {
+  return {
+    id: o.id,
+    date: o.date.slice(0, 10),
+    isBlocked: o.isBlocked,
+    startTime: o.startTime ?? undefined,
+    endTime: o.endTime ?? undefined,
+  };
+}
 
 const days = [
   "Sunday", 
@@ -102,12 +113,7 @@ export function AvailabilityPage() {
         setSchedules(data.schedules);
         setActiveScheduleId(data.activeScheduleId);
         setRules(data.rules);
-        setOverrides(
-          data.overrides.map((o: any) => ({
-            ...o,
-            date: o.date.slice(0, 10),
-          }))
-        );
+        setOverrides(data.overrides.map(toOverride));
       })
       .catch((e) => setError(e.message));
   }, []);
@@ -170,12 +176,10 @@ export function AvailabilityPage() {
     setSwitching(true);
     setError(null);
     try {
-      const data: any = await api.getAvailability(id);
+      const data = await api.getAvailability(id);
       setActiveScheduleId(data.activeScheduleId);
       setRules(data.rules);
-      setOverrides(
-        data.overrides.map((o: any) => ({ ...o, date: o.date.slice(0, 10) }))
-      );
+      setOverrides(data.overrides.map(toOverride));
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -191,9 +195,7 @@ export function AvailabilityPage() {
     setSchedules([...schedules, created.schedule]);
     setActiveScheduleId(created.schedule.id);
     setRules(created.rules);
-    setOverrides(
-      created.overrides.map((o: any) => ({ ...o, date: o.date.slice(0, 10) }))
-    );
+    setOverrides(created.overrides.map(toOverride));
   };
 
   const deleteSchedule = async () => {
@@ -205,7 +207,7 @@ export function AvailabilityPage() {
     setSchedules(fresh.schedules);
     setActiveScheduleId(fresh.activeScheduleId);
     setRules(fresh.rules);
-    setOverrides(fresh.overrides.map((o: any) => ({ ...o, date: o.date.slice(0, 10) })));
+    setOverrides(fresh.overrides.map(toOverride));
   };
 
   const toggleDefault = async () => {

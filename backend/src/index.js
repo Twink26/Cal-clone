@@ -43,25 +43,97 @@ const MAX_BUFFER = Math.max(...BUFFER_OPTIONS);
 // Minimum notice: how many minutes ahead a meeting must be booked
 const NOTICE_OPTIONS = [0, 15, 30, 60, 120, 240, 480, 720, 1440, 2880, 10080];
 
-// Returns an error message, or null when the settings given are valid
-function settingsError(body) {
-  for (const key of ["beforeBuffer", "afterBuffer"]) {
-    const value = body[key];
-    if (value === undefined) continue;
-    if (!BUFFER_OPTIONS.includes(value)) {
-      return `${key} must be one of ${BUFFER_OPTIONS.join(", ")} minutes`;
+const MIN_DURATION = 5;
+const MAX_DURATION = 720; // 12 hours
+const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const MAX_SLUG = 80;
+const MAX_TITLE = 100;
+const MAX_DESCRIPTION = 2000;
+
+// Checks an event type from a request. When creating, title, duration and
+// slug are required; when updating, only the fields sent are checked.
+// Returns { error } or { data } with only the fields to save.
+function checkEventType(body, { creating }) {
+  const data = {};
+  const has = (key) => body[key] !== undefined;
+
+  if (creating || has("title")) {
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    if (!title) return { error: "Title is required" };
+    if (title.length > MAX_TITLE) {
+      return { error: `Title must be at most ${MAX_TITLE} characters` };
     }
+    data.title = title;
   }
-  if (
-    body.minimumNotice !== undefined &&
-    !NOTICE_OPTIONS.includes(body.minimumNotice)
-  ) {
-    return `minimumNotice must be one of ${NOTICE_OPTIONS.join(", ")} minutes`;
+
+  if (has("description")) {
+    if (body.description !== null && typeof body.description !== "string") {
+      return { error: "Description must be text" };
+    }
+    const description = (body.description || "").trim();
+    if (description.length > MAX_DESCRIPTION) {
+      return { error: `Description must be at most ${MAX_DESCRIPTION} characters` };
+    }
+    data.description = description || null;
   }
-  if (body.hidden !== undefined && typeof body.hidden !== "boolean") {
-    return "hidden must be true or false";
+
+  if (creating || has("duration")) {
+    const { duration } = body;
+    if (
+      !Number.isInteger(duration) ||
+      duration < MIN_DURATION ||
+      duration > MAX_DURATION
+    ) {
+      return {
+        error: `Duration must be a whole number of minutes from ${MIN_DURATION} to ${MAX_DURATION}`,
+      };
+    }
+    data.duration = duration;
   }
-  return null;
+
+  if (creating || has("slug")) {
+    const { slug } = body;
+    if (typeof slug !== "string" || !slug) return { error: "URL is required" };
+    if (slug.length > MAX_SLUG || !SLUG_PATTERN.test(slug)) {
+      return {
+        error: `URL can only use lowercase letters, numbers and single dashes, up to ${MAX_SLUG} characters`,
+      };
+    }
+    data.slug = slug;
+  }
+
+  for (const key of ["beforeBuffer", "afterBuffer"]) {
+    if (!has(key)) continue;
+    if (!BUFFER_OPTIONS.includes(body[key])) {
+      return { error: `${key} must be one of ${BUFFER_OPTIONS.join(", ")} minutes` };
+    }
+    data[key] = body[key];
+  }
+
+  if (has("minimumNotice")) {
+    if (!NOTICE_OPTIONS.includes(body.minimumNotice)) {
+      return {
+        error: `minimumNotice must be one of ${NOTICE_OPTIONS.join(", ")} minutes`,
+      };
+    }
+    data.minimumNotice = body.minimumNotice;
+  }
+
+  if (has("hidden")) {
+    if (typeof body.hidden !== "boolean") return { error: "hidden must be true or false" };
+    data.hidden = body.hidden;
+  }
+
+  return { data };
+}
+
+const SLUG_TAKEN = { message: "That URL is already used by another event type" };
+const EVENT_TYPE_NOT_FOUND = { message: "Event type not found" };
+
+// The id from the URL, or null if it isn't a positive whole number
+function idParam(req) {
+  const id = Number(req.params.id);
+  return Number.isInteger(id) && id > 0 ? id : null;
 }
 
 // A hidden event type can't be viewed or booked by the public
@@ -191,86 +263,47 @@ app.get("/api/event-types", async (req, res) => {
 });
 
 app.post("/api/event-types", async (req, res) => {
-  const {
-    title,
-    description,
-    duration,
-    slug,
-    beforeBuffer,
-    afterBuffer,
-    minimumNotice,
-    hidden,
-  } = req.body;
-  if (!title || !duration || !slug) {
-    return res.status(400).json({ message: "Missing required fields" });
-  }
-  const invalid = settingsError(req.body);
-  if (invalid) return res.status(400).json({ message: invalid });
+  const { error, data } = checkEventType(req.body || {}, { creating: true });
+  if (error) return res.status(400).json({ message: error });
   try {
     const created = await prisma.eventType.create({
-      data: {
-        title,
-        description,
-        duration,
-        slug,
-        beforeBuffer,
-        afterBuffer,
-        minimumNotice,
-        hidden,
-        userId: DEFAULT_USER_ID,
-      },
+      data: { ...data, userId: DEFAULT_USER_ID },
     });
     res.status(201).json(created);
   } catch (err) {
+    if (err.code === "P2002") return res.status(409).json(SLUG_TAKEN);
     console.error(err);
-    if (err.code === "P2002") {
-      return res.status(409).json({ message: "Slug already in use" });
-    }
     res.status(500).json({ message: "Failed to create event type" });
   }
 });
 
 app.put("/api/event-types/:id", async (req, res) => {
-  const id = Number(req.params.id);
-  const {
-    title,
-    description,
-    duration,
-    slug,
-    beforeBuffer,
-    afterBuffer,
-    minimumNotice,
-    hidden,
-  } = req.body;
-  const invalid = settingsError(req.body);
-  if (invalid) return res.status(400).json({ message: invalid });
+  const id = idParam(req);
+  if (!id) return res.status(404).json(EVENT_TYPE_NOT_FOUND);
+  const { error, data } = checkEventType(req.body || {}, { creating: false });
+  if (error) return res.status(400).json({ message: error });
   try {
     const updated = await prisma.eventType.update({
-      where: { id },
-      data: {
-        title,
-        description,
-        duration,
-        slug,
-        beforeBuffer,
-        afterBuffer,
-        minimumNotice,
-        hidden,
-      },
+      where: { id, userId: DEFAULT_USER_ID },
+      data,
     });
     res.json(updated);
   } catch (err) {
+    if (err.code === "P2002") return res.status(409).json(SLUG_TAKEN);
+    if (err.code === "P2025") return res.status(404).json(EVENT_TYPE_NOT_FOUND);
     console.error(err);
     res.status(500).json({ message: "Failed to update event type" });
   }
 });
 
 app.delete("/api/event-types/:id", async (req, res) => {
-  const id = Number(req.params.id);
+  const id = idParam(req);
+  if (!id) return res.status(404).json(EVENT_TYPE_NOT_FOUND);
   try {
-    await prisma.eventType.delete({ where: { id } });
+    await prisma.eventType.delete({ where: { id, userId: DEFAULT_USER_ID } });
     res.status(204).send();
   } catch (err) {
+    if (err.code === "P2025") return res.status(404).json(EVENT_TYPE_NOT_FOUND);
     console.error(err);
     res.status(500).json({ message: "Failed to delete event type" });
   }
