@@ -60,6 +60,9 @@ export const api = {
     }),
   checkAuth: () => request<{ required: boolean }>("/api/auth/check"),
 
+  getProfile: () =>
+    request<{ name: string; email: string; timezone: string }>("/api/profile"),
+
   // Event types
   getEventTypes: () => request("/api/event-types"),
   createEventType: (body: any) =>

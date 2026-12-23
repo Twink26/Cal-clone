@@ -6,7 +6,7 @@ async function main() {
     where: { email: "admin@example.com" },
     update: {},
     create: {
-      name: "Default Admin",
+      name: "Twinkle Rana",
       email: "admin@example.com",
       timezone: "America/New_York",
     },

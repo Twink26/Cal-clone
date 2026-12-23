@@ -224,17 +224,20 @@ function NewEventModal({
 
           {/* URL */}
           <div className="field">
-            <label>URL</label>
-            <input
-              type="text"
-              placeholder="https://cal.com/twinkle-rana-r..."
-              value={form.slug ? `https://cal.com/twinkle-rana-r.../${form.slug}` : ""}
-              onChange={(e) => {
-                // strip prefix if user types
-                const val = e.target.value.replace(/.*\//, "");
-                setForm({ ...form, slug: val });
-              }}
-            />
+            <label htmlFor="event-slug">URL</label>
+            <div className="slug-input-wrap">
+              <span className="slug-prefix">{window.location.host}/book/</span>
+              <input
+                id="event-slug"
+                type="text"
+                placeholder="quick-chat"
+                value={form.slug}
+                onChange={(e) =>
+                  // Spaces aren't allowed in links
+                  setForm({ ...form, slug: e.target.value.replace(/\s+/g, "-") })
+                }
+              />
+            </div>
           </div>
 
           {/* Description with toolbar */}
@@ -546,7 +549,7 @@ export function EventTypesPage() {
                 <div className="et-info">
                   <div className="et-name">
                     {et.title}
-                    <span className="et-slug">/twinkle-rana-rmqyy7/{et.slug}</span>
+                    <span className="et-slug">/book/{et.slug}</span>
                   </div>
                   <div className="et-duration-badge">
                     <IconClock />

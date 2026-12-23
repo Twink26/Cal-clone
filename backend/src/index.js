@@ -161,6 +161,21 @@ async function findSlots(db, eventType, from, to) {
   return [...slots.values()].sort((a, b) => a.start - b.start);
 }
 
+// The signed-in host's profile, for the sidebar
+app.get("/api/profile", async (req, res) => {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: DEFAULT_USER_ID },
+      select: { name: true, email: true, timezone: true },
+    });
+    if (!user) return res.status(404).json({ message: "User not found" });
+    res.json(user);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to fetch profile" });
+  }
+});
+
 // Event Types CRUD
 app.get("/api/event-types", async (req, res) => {
   try {

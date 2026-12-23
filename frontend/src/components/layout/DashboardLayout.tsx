@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { auth } from "../../api/client";
+import { api, auth } from "../../api/client";
+import { initials } from "../../utils/initials";
 
 type Props = {
   children: React.ReactNode;
@@ -17,6 +18,14 @@ export function DashboardLayout({ children, hideTopbar = false }: Props) {
   const location = useLocation();
   const [insightsOpen, setInsightsOpen] = useState(true);
   const [appsOpen, setAppsOpen] = useState(false);
+  const [hostName, setHostName] = useState("");
+
+  useEffect(() => {
+    api
+      .getProfile()
+      .then((profile) => setHostName(profile.name))
+      .catch(() => setHostName(""));
+  }, []);
 
   const isActive = (to: string) =>
     to === "/" ? location.pathname === "/" : location.pathname.startsWith(to);
@@ -28,8 +37,8 @@ export function DashboardLayout({ children, hideTopbar = false }: Props) {
 
         {/* User profile row */}
         <div className="sidebar-profile">
-          <div className="sidebar-avatar">T</div>
-          <span className="sidebar-username">Twinkle Rana</span>
+          <div className="sidebar-avatar">{initials(hostName)}</div>
+          <span className="sidebar-username">{hostName}</span>
           <button className="sidebar-profile-btn" title="Switch account">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M4 6l4 4 4-4" />

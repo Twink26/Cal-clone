@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { MonthCalendar, shiftMonth, todayDate } from "../components/MonthCalendar";
+import { initials } from "../utils/initials";
 
 type EventType = {
   title: string;
@@ -15,16 +16,6 @@ type Slot = {
   start: string;
   end: string;
 };
-
-function initials(name?: string) {
-  if (!name) return "";
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join("");
-}
 
 export function PublicBookingPage() {
   const { slug } = useParams<{ slug: string }>();
