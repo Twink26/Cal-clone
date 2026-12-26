@@ -11,6 +11,7 @@ type Booking = {
   cancelledBy?: "host" | "guest" | null;
   cancelReason?: string | null;
   rescheduledAt?: string | null;
+  answers?: { question: string; answer: string }[] | null;
   eventType: { title: string };
 };
 
@@ -151,6 +152,16 @@ export function BookingsPage() {
                     {b.name}
                     <span className="booking-email">{b.email}</span>
                   </div>
+                  {b.answers && b.answers.length > 0 && (
+                    <dl className="booking-answers">
+                      {b.answers.map((a, i) => (
+                        <div key={i}>
+                          <dt>{a.question}</dt>
+                          <dd>{a.answer}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
                   {b.status === "CONFIRMED" && b.rescheduledAt && (
                     <div className="booking-cancel-note">Rescheduled by the guest</div>
                   )}

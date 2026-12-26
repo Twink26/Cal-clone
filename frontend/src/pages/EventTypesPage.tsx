@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { api, type LocationType } from "../api/client";
+import { api, type LocationType, type Question } from "../api/client";
 import { LOCATION_OPTIONS, locationLabel } from "../utils/location";
 
 type EventType = {
@@ -14,8 +14,89 @@ type EventType = {
   hidden?: boolean;
   locationType?: LocationType | null;
   location?: string | null;
+  questions?: Question[];
   enabled?: boolean;
 };
+
+const MAX_QUESTIONS = 10;
+
+// Edits an event type's extra booking questions
+function QuestionsEditor({
+  questions,
+  onChange,
+}: {
+  questions: Question[];
+  onChange: (questions: Question[]) => void;
+}) {
+  const update = (index: number, changes: Partial<Question>) =>
+    onChange(questions.map((q, i) => (i === index ? { ...q, ...changes } : q)));
+
+  const add = () =>
+    onChange([
+      ...questions,
+      {
+        id: `q-${Date.now().toString(36)}`,
+        label: "",
+        type: "short",
+        required: false,
+      },
+    ]);
+
+  return (
+    <div className="field">
+      <label>Booking questions</label>
+      <div className="buffer-hint questions-hint">
+        Name and email are always asked. Add anything else you'd like to know.
+      </div>
+      {questions.map((q, i) => (
+        <div key={q.id} className="question-row">
+          <input
+            type="text"
+            aria-label={`Question ${i + 1}`}
+            placeholder="What would you like to discuss?"
+            maxLength={200}
+            value={q.label}
+            onChange={(e) => update(i, { label: e.target.value })}
+          />
+          <div className="question-options">
+            <select
+              aria-label={`Answer type for question ${i + 1}`}
+              value={q.type}
+              onChange={(e) => update(i, { type: e.target.value as Question["type"] })}
+            >
+              <option value="short">Short answer</option>
+              <option value="long">Long answer</option>
+            </select>
+            <label className="question-required">
+              <input
+                type="checkbox"
+                checked={q.required}
+                onChange={(e) => update(i, { required: e.target.checked })}
+              />
+              Required
+            </label>
+            <button
+              type="button"
+              className="question-remove"
+              aria-label={`Remove question ${i + 1}`}
+              title="Remove question"
+              onClick={() => onChange(questions.filter((_, j) => j !== i))}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      ))}
+      {questions.length < MAX_QUESTIONS && (
+        <button type="button" className="question-add" onClick={add}>
+          + Add a question
+        </button>
+      )}
+    </div>
+  );
+}
 
 // Turn any text into a URL slug: "Quick Chat!" -> "quick-chat"
 function toSlug(text: string) {
@@ -179,6 +260,7 @@ function NewEventModal({
     minimumNotice: editingEvent?.minimumNotice ?? 120,
     locationType: (editingEvent?.locationType ?? "") as LocationType | "",
     location: editingEvent?.location ?? "",
+    questions: editingEvent?.questions ?? [],
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -193,7 +275,8 @@ function NewEventModal({
     form.title.trim() !== "" &&
     form.slug !== "" &&
     durationValid &&
-    (!form.locationType || form.location.trim() !== "");
+    (!form.locationType || form.location.trim() !== "") &&
+    form.questions.every((q) => q.label.trim() !== "");
 
   const onSubmit = async () => {
     setError(null);
@@ -395,6 +478,11 @@ function NewEventModal({
             </div>
           )}
 
+          <QuestionsEditor
+            questions={form.questions}
+            onChange={(questions) => setForm({ ...form, questions })}
+          />
+
           {/* Minimum notice */}
           <div className="field">
             <label htmlFor="minimum-notice">Minimum notice</label>
@@ -506,6 +594,7 @@ export function EventTypesPage() {
         minimumNotice: et.minimumNotice ?? 120,
         locationType: et.locationType ?? null,
         location: et.location ?? null,
+        questions: et.questions ?? [],
         slug: unique.slice(0, 80),
       });
       await load();

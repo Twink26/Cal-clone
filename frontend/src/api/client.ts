@@ -5,6 +5,17 @@ const TOKEN_KEY = "adminToken";
 // Shapes of what the API returns
 export type LocationType = "video" | "phone" | "in_person";
 
+// A question on an event type's booking form
+export type Question = {
+  id: string;
+  label: string;
+  type: "short" | "long";
+  required: boolean;
+};
+
+// A guest's answer, saved with the question's wording at the time
+export type Answer = { question: string; answer: string };
+
 export type EventType = {
   id: number;
   title: string;
@@ -17,6 +28,7 @@ export type EventType = {
   hidden: boolean;
   locationType: LocationType | null;
   location: string | null;
+  questions: Question[];
 };
 
 export type EventTypeInput = Partial<Omit<EventType, "id">>;
@@ -64,6 +76,7 @@ export type BookingRow = {
   cancelledBy: "host" | "guest" | null;
   cancelReason: string | null;
   rescheduledAt: string | null;
+  answers: Answer[] | null;
   eventType: { title: string };
 };
 
@@ -80,6 +93,7 @@ export type PublicEventType = {
   slug: string;
   hostName: string;
   locationType: LocationType | null;
+  questions: Question[];
 };
 
 export type PublicProfile = {
@@ -118,6 +132,7 @@ export type BookingDetails = {
   hostName: string;
   locationType: LocationType | null;
   location: string | null;
+  answers: Answer[];
 };
 
 let passwordRequired = false;
@@ -255,7 +270,10 @@ export const api = {
   calendarFileUrl: (uid: string) =>
     `${API_BASE}/api/public/bookings/${encodeURIComponent(uid)}/calendar.ics`,
   getPublicProfile: () => request<PublicProfile>("/api/public/profile"),
-  createBooking: (slug: string, body: { name: string; email: string; start: string; end: string }) =>
+  createBooking: (
+    slug: string,
+    body: { name: string; email: string; start: string; end: string; answers?: Record<string, string> }
+  ) =>
     request<CreatedBooking>(`/api/public/event-types/${slug}/book`, {
       method: "POST",
       body: JSON.stringify(body),

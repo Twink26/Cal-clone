@@ -179,6 +179,17 @@ export function BookingConfirmationPage() {
           {!cancelled && <Where booking={booking} />}
         </dl>
 
+        {booking.answers.length > 0 && (
+          <div className="confirm-answers">
+            {booking.answers.map((a, i) => (
+              <div key={i} className="confirm-answer">
+                <div className="confirm-answer-q">{a.question}</div>
+                <div className="confirm-answer-a">{a.answer}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {upcoming && (
           <div className="confirm-calendar">
             <span className="confirm-calendar-label">Add to calendar</span>

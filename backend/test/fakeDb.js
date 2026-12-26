@@ -92,6 +92,7 @@ function createFakeDb() {
           cancelledBy: null,
           cancelReason: null,
           rescheduledAt: null,
+          answers: null,
           createdAt: new Date(),
           ...data,
         };
@@ -143,6 +144,7 @@ function createFakeDb() {
         hidden: false,
         locationType: null,
         location: null,
+        questions: [],
         ...fields,
       };
       db.eventTypes.push(eventType);

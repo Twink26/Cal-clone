@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, type BookingDetails, type LocationType } from "../api/client";
+import { api, type BookingDetails, type LocationType, type Question } from "../api/client";
 import { MonthCalendar, shiftMonth, todayDate } from "../components/MonthCalendar";
 import { initials } from "../utils/initials";
 import { locationLabel } from "../utils/location";
@@ -12,6 +12,7 @@ type EventType = {
   slug: string;
   hostName?: string;
   locationType?: LocationType | null;
+  questions?: Question[];
 };
 
 type Slot = {
@@ -38,6 +39,7 @@ export function PublicBookingPage() {
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -150,6 +152,7 @@ export function PublicBookingPage() {
       const booking = await api.createBooking(slug, {
         name,
         email,
+        answers,
         start: selectedSlot.start,
         end: selectedSlot.end,
       });
@@ -298,6 +301,33 @@ export function PublicBookingPage() {
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </label>
+              {/* Extra questions; a moved booking keeps its first answers */}
+              {!rescheduling &&
+                (eventType.questions ?? []).map((q) => (
+                  <label key={q.id} className="field">
+                    <span>
+                      {q.label}
+                      {!q.required && <span className="field-optional"> (optional)</span>}
+                    </span>
+                    {q.type === "long" ? (
+                      <textarea
+                        rows={3}
+                        required={q.required}
+                        maxLength={2000}
+                        value={answers[q.id] ?? ""}
+                        onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
+                      />
+                    ) : (
+                      <input
+                        type="text"
+                        required={q.required}
+                        maxLength={200}
+                        value={answers[q.id] ?? ""}
+                        onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
+                      />
+                    )}
+                  </label>
+                ))}
               {error && <div className="alert-error">{error}</div>}
               <button
                 className="btn-primary"

@@ -143,3 +143,47 @@ test("an unknown booking link finds nothing", async () => {
   assert.equal((await request("GET", `/bookings/${unknown}`)).status, 404);
   assert.equal((await request("POST", `/bookings/${unknown}/cancel`, {})).status, 404);
 });
+
+const QUESTIONS = [
+  { id: "topic", label: "What would you like to discuss?", type: "long", required: true },
+  { id: "company", label: "Company", type: "short", required: false },
+];
+
+test("shows the event type's questions on the booking page", async () => {
+  call.questions = QUESTIONS;
+  const res = await request("GET", "/event-types/intro-call");
+  assert.deepEqual(res.body.questions, QUESTIONS);
+});
+
+test("saves answers with each question's wording, skipping blank optional ones", async () => {
+  call.questions = QUESTIONS;
+  const res = await request("POST", "/event-types/intro-call/book", {
+    ...GUEST, ...NINE, answers: { topic: "  Pricing  ", company: "" },
+  });
+  assert.equal(res.status, 201);
+  const details = await request("GET", `/bookings/${res.body.uid}`);
+  assert.deepEqual(details.body.answers, [
+    { question: "What would you like to discuss?", answer: "Pricing" },
+  ]);
+});
+
+test("refuses a booking without a required answer, or with one too long", async () => {
+  call.questions = QUESTIONS;
+  const missing = await request("POST", "/event-types/intro-call/book", { ...GUEST, ...NINE, answers: {} });
+  assert.equal(missing.status, 400);
+  assert.match(missing.body.message, /What would you like to discuss/);
+  const tooLong = await request("POST", "/event-types/intro-call/book", {
+    ...GUEST, ...NINE, answers: { topic: "ok", company: "x".repeat(201) },
+  });
+  assert.equal(tooLong.status, 400);
+  assert.equal(fake.bookings().length, 0);
+});
+
+test("moving a booking keeps its answers", async () => {
+  call.questions = QUESTIONS;
+  const { body: booked } = await request("POST", "/event-types/intro-call/book", {
+    ...GUEST, ...NINE, answers: { topic: "Pricing" },
+  });
+  const moved = await request("POST", `/bookings/${booked.uid}/reschedule`, NINE_THIRTY);
+  assert.equal(moved.body.answers[0].answer, "Pricing");
+});

@@ -34,6 +34,7 @@ model EventType {
   hidden      Boolean  @default(false) // hidden event types can't be booked
   locationType String? // "video", "phone" or "in_person"; null for none
   location    String?  // the video link, phone number or address
+  questions   Json     @default("[]") // extra booking form questions: [{ id, label, type, required }]
   slug        String   @unique
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -84,6 +85,7 @@ model Booking {
   cancelledBy  String?      // "host" or "guest"
   cancelReason String?      // optional note from whoever cancelled
   rescheduledAt DateTime?   // when the guest last moved it to a new time
+  answers     Json?         // guest's answers, with each question's wording: [{ question, answer }]
   createdAt   DateTime      @default(now())
 }
 

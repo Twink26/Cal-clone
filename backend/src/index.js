@@ -2,6 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const dotenv = require("dotenv");
 const { fromZonedTime, formatInTimeZone } = require("date-fns-tz");
+const crypto = require("crypto");
 const { prisma } = require("./db");
 const { BUFFER_OPTIONS, findSlots, nextDate } = require("./slots");
 const { login, requireAdmin, check, isPasswordSet } = require("./auth");
@@ -140,6 +141,12 @@ function checkEventType(body, { creating }) {
     }
   }
 
+  if (has("questions")) {
+    const { error, questions } = checkQuestions(body.questions);
+    if (error) return { error };
+    data.questions = questions;
+  }
+
   if (has("hidden")) {
     if (typeof body.hidden !== "boolean") return { error: "hidden must be true or false" };
     data.hidden = body.hidden;
@@ -210,6 +217,64 @@ function availabilityError(rules, overrides) {
 const LOCATION_TYPES = ["video", "phone", "in_person"];
 const MAX_LOCATION = 500;
 const MAX_CANCEL_REASON = 500;
+const QUESTION_TYPES = ["short", "long"];
+const MAX_QUESTIONS = 10;
+const MAX_QUESTION_LABEL = 200;
+const MAX_ANSWER = { short: 200, long: 2000 };
+
+// Checks an event type's booking questions. Returns { error } or { questions }
+// with each question cleaned up and given an id if it has none.
+function checkQuestions(input) {
+  if (!Array.isArray(input)) return { error: "questions must be a list" };
+  if (input.length > MAX_QUESTIONS) {
+    return { error: `An event type can have at most ${MAX_QUESTIONS} questions` };
+  }
+  const questions = [];
+  for (const [i, q] of input.entries()) {
+    const label = typeof q?.label === "string" ? q.label.trim() : "";
+    if (!label) return { error: `Question ${i + 1} needs some text` };
+    if (label.length > MAX_QUESTION_LABEL) {
+      return { error: `Question ${i + 1} must be at most ${MAX_QUESTION_LABEL} characters` };
+    }
+    if (!QUESTION_TYPES.includes(q.type)) {
+      return { error: `Question ${i + 1} must be a short or long answer` };
+    }
+    const id =
+      typeof q.id === "string" && /^[\w-]{1,40}$/.test(q.id)
+        ? q.id
+        : crypto.randomUUID().slice(0, 8);
+    if (questions.some((other) => other.id === id)) {
+      return { error: `Question ${i + 1} has the same id as another question` };
+    }
+    questions.push({ id, label, type: q.type, required: q.required === true });
+  }
+  return { questions };
+}
+
+// Checks a guest's answers against the event type's questions.
+// Returns { error } or { answers } as [{ question, answer }] for the booking.
+function checkAnswers(questions, input) {
+  const given = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const answers = [];
+  for (const q of questions) {
+    const raw = given[q.id];
+    if (raw !== undefined && raw !== null && typeof raw !== "string") {
+      return { error: `Your answer to "${q.label}" must be text` };
+    }
+    const answer = (raw || "").trim();
+    if (!answer) {
+      if (q.required) return { error: `Please answer "${q.label}"` };
+      continue;
+    }
+    if (answer.length > MAX_ANSWER[q.type]) {
+      return {
+        error: `Your answer to "${q.label}" must be at most ${MAX_ANSWER[q.type]} characters`,
+      };
+    }
+    answers.push({ question: q.label, answer });
+  }
+  return { answers };
+}
 
 const SLUG_TAKEN = { message: "That URL is already used by another event type" };
 const EVENT_TYPE_NOT_FOUND = { message: "Event type not found" };
@@ -656,6 +721,7 @@ app.get("/api/public/event-types/:slug", async (req, res) => {
       hostName: eventType.user.name,
       // Only the kind of location: the link or number is shared once booked
       locationType: eventType.locationType,
+      questions: eventType.questions,
     });
   } catch (err) {
     console.error(err);
@@ -778,7 +844,7 @@ app.get("/api/public/event-types/:slug/available-days", async (req, res) => {
 // Create booking
 app.post("/api/public/event-types/:slug/book", async (req, res) => {
   const { slug } = req.params;
-  const { name, email, start, end } = req.body;
+  const { name, email, start, end, answers } = req.body;
   if (
     typeof name !== "string" ||
     !name.trim() ||
@@ -798,6 +864,9 @@ app.post("/api/public/event-types/:slug/book", async (req, res) => {
     const eventType = await findBookableEventType(slug);
     if (!eventType) return res.status(404).json(NOT_AVAILABLE);
 
+    const checked = checkAnswers(eventType.questions || [], answers);
+    if (checked.error) return res.status(400).json({ message: checked.error });
+
     const booking = await prisma.$transaction(async (tx) => {
       // One booking at a time per host, so two requests can't take the same time
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${eventType.userId}::int)`;
@@ -810,6 +879,7 @@ app.post("/api/public/event-types/:slug/book", async (req, res) => {
           eventTypeId: eventType.id,
           name: name.trim(),
           email: email.trim(),
+          answers: checked.answers.length > 0 ? checked.answers : undefined,
           start: startDate,
           end: endDate,
         },
@@ -852,6 +922,7 @@ function bookingDetails(booking) {
     hostName: booking.eventType.user.name,
     locationType: booking.eventType.locationType,
     location: booking.eventType.location,
+    answers: booking.answers || [],
   };
 }
 
