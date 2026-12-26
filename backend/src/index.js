@@ -119,6 +119,31 @@ function checkEventType(body, { creating }) {
     data.minimumNotice = body.minimumNotice;
   }
 
+  if (has("locationType") || has("location")) {
+    const type = body.locationType ?? null;
+    if (type !== null && !LOCATION_TYPES.includes(type)) {
+      return { error: `locationType must be one of ${LOCATION_TYPES.join(", ")}, or null` };
+    }
+    const location = typeof body.location === "string" ? body.location.trim() : "";
+    if (type === null) {
+      data.locationType = null;
+      data.location = null;
+    } else {
+      if (!location) return { error: "Add the meeting's link, phone number or address" };
+      if (location.length > MAX_LOCATION) {
+        return { error: `Location must be at most ${MAX_LOCATION} characters` };
+      }
+      if (type === "video" && !/^https?:\/\/\S+$/.test(location)) {
+        return { error: "The video link must start with https://" };
+      }
+      if (type === "phone" && !/^\+?[\d\s().-]{6,}$/.test(location)) {
+        return { error: "Enter a phone number using digits, spaces and + ( ) -" };
+      }
+      data.locationType = type;
+      data.location = location;
+    }
+  }
+
   if (has("hidden")) {
     if (typeof body.hidden !== "boolean") return { error: "hidden must be true or false" };
     data.hidden = body.hidden;
@@ -185,6 +210,10 @@ function availabilityError(rules, overrides) {
 
   return null;
 }
+
+const LOCATION_TYPES = ["video", "phone", "in_person"];
+const MAX_LOCATION = 500;
+const MAX_CANCEL_REASON = 500;
 
 const SLUG_TAKEN = { message: "That URL is already used by another event type" };
 const EVENT_TYPE_NOT_FOUND = { message: "Event type not found" };
@@ -687,14 +716,16 @@ app.get("/api/bookings", async (req, res) => {
 });
 
 app.post("/api/bookings/:id/cancel", async (req, res) => {
-  const id = Number(req.params.id);
+  const id = idParam(req);
+  if (!id) return res.status(404).json({ message: "Booking not found" });
   try {
     const updated = await prisma.booking.update({
-      where: { id },
-      data: { status: "CANCELLED" },
+      where: { id, eventType: { userId: DEFAULT_USER_ID } },
+      data: { status: "CANCELLED", cancelledBy: "host" },
     });
     res.json(updated);
   } catch (err) {
+    if (err.code === "P2025") return res.status(404).json({ message: "Booking not found" });
     console.error(err);
     res.status(500).json({ message: "Failed to cancel booking" });
   }
@@ -712,10 +743,39 @@ app.get("/api/public/event-types/:slug", async (req, res) => {
       duration: eventType.duration,
       slug: eventType.slug,
       hostName: eventType.user.name,
+      // Only the kind of location: the link or number is shared once booked
+      locationType: eventType.locationType,
     });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to fetch event type" });
+  }
+});
+
+// The host's public page: their name and the event types anyone can book
+app.get("/api/public/profile", async (req, res) => {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: DEFAULT_USER_ID },
+      include: {
+        eventTypes: {
+          where: { hidden: false },
+          orderBy: { createdAt: "asc" },
+          select: {
+            title: true,
+            description: true,
+            duration: true,
+            slug: true,
+            locationType: true,
+          },
+        },
+      },
+    });
+    if (!user) return res.status(404).json({ message: "Profile not found" });
+    res.json({ name: user.name, eventTypes: user.eventTypes });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to fetch profile" });
   }
 });
 
@@ -839,27 +899,143 @@ app.post("/api/public/event-types/:slug/book", async (req, res) => {
 
 // One booking, for its confirmation page. Looked up by its random uid, so
 // links can't be guessed from booking numbers.
+function findBookingByUid(uid) {
+  return prisma.booking.findUnique({
+    where: { uid },
+    include: { eventType: { include: { user: true } } },
+  });
+}
+
+function bookingDetails(booking) {
+  return {
+    uid: booking.uid,
+    name: booking.name,
+    email: booking.email,
+    start: booking.start,
+    end: booking.end,
+    status: booking.status,
+    cancelledBy: booking.cancelledBy,
+    cancelReason: booking.cancelReason,
+    title: booking.eventType.title,
+    slug: booking.eventType.slug,
+    duration: booking.eventType.duration,
+    hostName: booking.eventType.user.name,
+    locationType: booking.eventType.locationType,
+    location: booking.eventType.location,
+  };
+}
+
 app.get("/api/public/bookings/:uid", async (req, res) => {
   try {
-    const booking = await prisma.booking.findUnique({
-      where: { uid: req.params.uid },
-      include: { eventType: { include: { user: true } } },
-    });
+    const booking = await findBookingByUid(req.params.uid);
     if (!booking) return res.status(404).json({ message: "Booking not found" });
-    res.json({
-      uid: booking.uid,
-      name: booking.name,
-      email: booking.email,
-      start: booking.start,
-      end: booking.end,
-      status: booking.status,
-      title: booking.eventType.title,
-      duration: booking.eventType.duration,
-      hostName: booking.eventType.user.name,
-    });
+    res.json(bookingDetails(booking));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to fetch booking" });
+  }
+});
+
+// The guest cancels from their confirmation page. The uid in the link is
+// the proof that they're the guest.
+app.post("/api/public/bookings/:uid/cancel", async (req, res) => {
+  const { reason } = req.body || {};
+  if (reason !== undefined && reason !== null && typeof reason !== "string") {
+    return res.status(400).json({ message: "Reason must be text" });
+  }
+  const cancelReason = (reason || "").trim();
+  if (cancelReason.length > MAX_CANCEL_REASON) {
+    return res
+      .status(400)
+      .json({ message: `Reason must be at most ${MAX_CANCEL_REASON} characters` });
+  }
+
+  try {
+    const booking = await findBookingByUid(req.params.uid);
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+    if (booking.status === "CANCELLED") {
+      return res.status(409).json({ message: "This booking is already cancelled" });
+    }
+    if (booking.start <= new Date()) {
+      return res.status(409).json({ message: "This meeting has already started" });
+    }
+
+    // Only cancel if it's still confirmed, in case the host cancels at once
+    const { count } = await prisma.booking.updateMany({
+      where: { id: booking.id, status: "CONFIRMED" },
+      data: {
+        status: "CANCELLED",
+        cancelledBy: "guest",
+        cancelReason: cancelReason || null,
+      },
+    });
+    if (count === 0) {
+      return res.status(409).json({ message: "This booking is already cancelled" });
+    }
+    res.json(bookingDetails(await findBookingByUid(req.params.uid)));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to cancel booking" });
+  }
+});
+
+// Calendar file (.ics) for Apple Calendar, Outlook and others
+function icsText(value) {
+  return String(value)
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r?\n/g, "\\n");
+}
+
+function icsTime(date) {
+  return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+}
+
+// Lines longer than 75 bytes are folded onto lines starting with a space
+function icsFold(line) {
+  const parts = [];
+  let rest = line;
+  while (Buffer.byteLength(rest) > 75) {
+    let cut = 75;
+    while (Buffer.byteLength(rest.slice(0, cut)) > 75) cut--;
+    parts.push(rest.slice(0, cut));
+    rest = " " + rest.slice(cut);
+  }
+  parts.push(rest);
+  return parts.join("\r\n");
+}
+
+app.get("/api/public/bookings/:uid/calendar.ics", async (req, res) => {
+  try {
+    const booking = await findBookingByUid(req.params.uid);
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+    const details = bookingDetails(booking);
+
+    const lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//Cal clone//Booking//EN",
+      "METHOD:PUBLISH",
+      "BEGIN:VEVENT",
+      `UID:${details.uid}@cal-clone`,
+      `DTSTAMP:${icsTime(new Date())}`,
+      `DTSTART:${icsTime(booking.start)}`,
+      `DTEND:${icsTime(booking.end)}`,
+      `SUMMARY:${icsText(`${details.title} with ${details.hostName}`)}`,
+      `DESCRIPTION:${icsText(`Booked by ${details.name}.`)}`,
+      details.location ? `LOCATION:${icsText(details.location)}` : null,
+      `STATUS:${booking.status === "CANCELLED" ? "CANCELLED" : "CONFIRMED"}`,
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].filter(Boolean);
+
+    res.set("Content-Type", "text/calendar; charset=utf-8");
+    res.set("Content-Disposition", `attachment; filename="${details.slug}.ics"`);
+    res.send(lines.map(icsFold).join("\r\n") + "\r\n");
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to create calendar file" });
   }
 });
 

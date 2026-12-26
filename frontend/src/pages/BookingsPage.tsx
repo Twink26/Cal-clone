@@ -8,6 +8,8 @@ type Booking = {
   start: string;
   end: string;
   status: string;
+  cancelledBy?: "host" | "guest" | null;
+  cancelReason?: string | null;
   eventType: { title: string };
 };
 
@@ -148,6 +150,12 @@ export function BookingsPage() {
                     {b.name}
                     <span className="booking-email">{b.email}</span>
                   </div>
+                  {b.status === "CANCELLED" && b.cancelledBy && (
+                    <div className="booking-cancel-note">
+                      {b.cancelledBy === "guest" ? "Cancelled by the guest" : "Cancelled by you"}
+                      {b.cancelReason && `: “${b.cancelReason}”`}
+                    </div>
+                  )}
                 </div>
 
                 {/* Actions */}

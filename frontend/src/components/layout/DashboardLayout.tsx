@@ -19,6 +19,15 @@ export function DashboardLayout({ children, hideTopbar = false }: Props) {
   const [insightsOpen, setInsightsOpen] = useState(true);
   const [appsOpen, setAppsOpen] = useState(false);
   const [hostName, setHostName] = useState("");
+  const [copied, setCopied] = useState(false);
+  const publicPageUrl = `${window.location.origin}/book`;
+
+  const copyPublicLink = () => {
+    void navigator.clipboard.writeText(publicPageUrl).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
 
   useEffect(() => {
     api
@@ -130,14 +139,14 @@ export function DashboardLayout({ children, hideTopbar = false }: Props) {
 
         {/* Footer links */}
         <div className="sidebar-footer">
-          <a className="sidebar-link" href="#" onClick={e => e.preventDefault()}>
+          <a className="sidebar-link" href="/book" target="_blank" rel="noopener noreferrer">
             <NavIcon path="M7 2H3a1 1 0 00-1 1v10a1 1 0 001 1h10a1 1 0 001-1V9M9 1h6v6M15 1L8 8" />
             View public page
           </a>
-          <a className="sidebar-link" href="#" onClick={e => e.preventDefault()}>
+          <button type="button" className="sidebar-link sidebar-link-btn" onClick={copyPublicLink}>
             <NavIcon path="M10 2H6a1 1 0 00-1 1v2H3a1 1 0 00-1 1v7a1 1 0 001 1h10a1 1 0 001-1V6a1 1 0 00-1-1h-2V3a1 1 0 00-1-1z" />
-            Copy public page link
-          </a>
+            <span aria-live="polite">{copied ? "Link copied" : "Copy public page link"}</span>
+          </button>
           {auth.isRequired() && (
             <button
               type="button"

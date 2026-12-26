@@ -3,6 +3,8 @@ const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:4000";
 const TOKEN_KEY = "adminToken";
 
 // Shapes of what the API returns
+export type LocationType = "video" | "phone" | "in_person";
+
 export type EventType = {
   id: number;
   title: string;
@@ -13,6 +15,8 @@ export type EventType = {
   afterBuffer: number;
   minimumNotice: number;
   hidden: boolean;
+  locationType: LocationType | null;
+  location: string | null;
 };
 
 export type EventTypeInput = Partial<Omit<EventType, "id">>;
@@ -57,6 +61,8 @@ export type BookingRow = {
   start: string;
   end: string;
   status: BookingStatus;
+  cancelledBy: "host" | "guest" | null;
+  cancelReason: string | null;
   eventType: { title: string };
 };
 
@@ -72,6 +78,18 @@ export type PublicEventType = {
   duration: number;
   slug: string;
   hostName: string;
+  locationType: LocationType | null;
+};
+
+export type PublicProfile = {
+  name: string;
+  eventTypes: {
+    title: string;
+    description: string | null;
+    duration: number;
+    slug: string;
+    locationType: LocationType | null;
+  }[];
 };
 
 export type Slot = { start: string; end: string };
@@ -90,9 +108,14 @@ export type BookingDetails = {
   start: string;
   end: string;
   status: BookingStatus;
+  cancelledBy: "host" | "guest" | null;
+  cancelReason: string | null;
   title: string;
+  slug: string;
   duration: number;
   hostName: string;
+  locationType: LocationType | null;
+  location: string | null;
 };
 
 let passwordRequired = false;
@@ -215,6 +238,15 @@ export const api = {
     ),
   getBooking: (uid: string) =>
     request<BookingDetails>(`/api/public/bookings/${encodeURIComponent(uid)}`),
+  cancelBookingAsGuest: (uid: string, reason: string) =>
+    request<BookingDetails>(`/api/public/bookings/${encodeURIComponent(uid)}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  // A link the browser downloads directly, so no fetch here
+  calendarFileUrl: (uid: string) =>
+    `${API_BASE}/api/public/bookings/${encodeURIComponent(uid)}/calendar.ics`,
+  getPublicProfile: () => request<PublicProfile>("/api/public/profile"),
   createBooking: (slug: string, body: { name: string; email: string; start: string; end: string }) =>
     request<CreatedBooking>(`/api/public/event-types/${slug}/book`, {
       method: "POST",

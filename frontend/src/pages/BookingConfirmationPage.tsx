@@ -1,18 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api } from "../api/client";
-
-type Booking = {
-  uid: string;
-  name: string;
-  email: string;
-  start: string;
-  end: string;
-  status: "CONFIRMED" | "CANCELLED";
-  title: string;
-  duration: number;
-  hostName: string;
-};
+import { api, type BookingDetails } from "../api/client";
+import { locationLabel } from "../utils/location";
 
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
@@ -32,18 +21,77 @@ function formatTime(value: string) {
   });
 }
 
+// "2026-12-28T14:00:00.000Z" -> "20261228T140000Z", as Google Calendar wants
+function googleTime(value: string) {
+  return new Date(value).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+}
+
+function googleCalendarUrl(b: BookingDetails) {
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: `${b.title} with ${b.hostName}`,
+    dates: `${googleTime(b.start)}/${googleTime(b.end)}`,
+    details: `Booked by ${b.name}.`,
+  });
+  if (b.location) params.set("location", b.location);
+  return `https://calendar.google.com/calendar/render?${params}`;
+}
+
+function Where({ booking }: { booking: BookingDetails }) {
+  const { locationType, location } = booking;
+  if (!locationType || !location) return null;
+  return (
+    <>
+      <dt>Where</dt>
+      <dd>
+        {locationLabel(locationType)}
+        <br />
+        {locationType === "video" ? (
+          <a className="confirm-link" href={location} target="_blank" rel="noopener noreferrer">
+            {location}
+          </a>
+        ) : locationType === "phone" ? (
+          <a className="confirm-link" href={`tel:${location.replace(/[^\d+]/g, "")}`}>
+            {location}
+          </a>
+        ) : (
+          location
+        )}
+      </dd>
+    </>
+  );
+}
+
 export function BookingConfirmationPage() {
   const { uid } = useParams<{ uid: string }>();
-  const [booking, setBooking] = useState<Booking | null>(null);
+  const [booking, setBooking] = useState<BookingDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false); // cancel form open
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!uid) return;
     api
       .getBooking(uid)
-      .then((data) => setBooking(data as Booking))
+      .then(setBooking)
       .catch((e) => setError(e.message || "Booking not found"));
   }, [uid]);
+
+  const onCancel = async () => {
+    if (!uid) return;
+    setBusy(true);
+    setCancelError(null);
+    try {
+      setBooking(await api.cancelBookingAsGuest(uid, reason));
+      setCancelling(false);
+    } catch (e: any) {
+      setCancelError(e.message || "Could not cancel the booking");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (error || !booking) {
     return (
@@ -66,6 +114,21 @@ export function BookingConfirmationPage() {
   }
 
   const cancelled = booking.status === "CANCELLED";
+  const upcoming = !cancelled && new Date(booking.start) > new Date();
+  const ended = !cancelled && new Date(booking.end) <= new Date();
+
+  const heading = cancelled
+    ? "This meeting was cancelled"
+    : ended
+      ? "This meeting has ended"
+      : "This meeting is scheduled";
+  const subheading = cancelled
+    ? booking.cancelledBy === "guest"
+      ? "You cancelled this booking."
+      : "The host cancelled this booking."
+    : ended
+      ? `You met with ${booking.hostName}.`
+      : `We've booked it with ${booking.hostName}.`;
 
   return (
     <div className="public-shell">
@@ -81,14 +144,11 @@ export function BookingConfirmationPage() {
             </svg>
           )}
         </div>
-        <h1 className="public-title">
-          {cancelled ? "This meeting was cancelled" : "This meeting is scheduled"}
-        </h1>
-        <p className="confirm-sub">
-          {cancelled
-            ? "The host cancelled this booking."
-            : `We've booked it with ${booking.hostName}.`}
-        </p>
+        <h1 className="public-title">{heading}</h1>
+        <p className="confirm-sub">{subheading}</p>
+        {cancelled && booking.cancelReason && (
+          <p className="confirm-reason">Reason: “{booking.cancelReason}”</p>
+        )}
 
         <dl className={`confirm-details ${cancelled ? "cancelled" : ""}`}>
           <dt>What</dt>
@@ -106,12 +166,79 @@ export function BookingConfirmationPage() {
             <br />
             {booking.name} <span className="confirm-tz">{booking.email}</span>
           </dd>
+          {!cancelled && <Where booking={booking} />}
         </dl>
 
-        <p className="confirm-note">
-          Keep this page's link to come back to your booking.
-        </p>
-        <Link className="confirm-home" to="/">Done</Link>
+        {upcoming && (
+          <div className="confirm-calendar">
+            <span className="confirm-calendar-label">Add to calendar</span>
+            <a
+              className="confirm-btn"
+              href={googleCalendarUrl(booking)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Google
+            </a>
+            <a className="confirm-btn" href={api.calendarFileUrl(booking.uid)}>
+              Apple / Outlook (.ics)
+            </a>
+          </div>
+        )}
+
+        {upcoming &&
+          (cancelling ? (
+            <div className="confirm-cancel-form">
+              <label className="field">
+                <span>Reason for cancelling (optional)</span>
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Let the host know why"
+                />
+              </label>
+              {cancelError && <div className="alert-error">{cancelError}</div>}
+              <div className="confirm-cancel-actions">
+                <button
+                  type="button"
+                  className="confirm-btn"
+                  onClick={() => setCancelling(false)}
+                  disabled={busy}
+                >
+                  Keep booking
+                </button>
+                <button
+                  type="button"
+                  className="confirm-btn danger"
+                  onClick={onCancel}
+                  disabled={busy}
+                >
+                  {busy ? "Cancelling…" : "Cancel booking"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="confirm-note">
+              Need to make a change?{" "}
+              <button type="button" className="confirm-text-btn" onClick={() => setCancelling(true)}>
+                Cancel this booking
+              </button>
+            </p>
+          ))}
+
+        {cancelled && (
+          <p className="confirm-note">
+            <Link className="confirm-link" to={`/book/${booking.slug}`}>
+              Book another time
+            </Link>
+          </p>
+        )}
+
+        {!cancelled && (
+          <p className="confirm-note">Keep this page's link to come back to your booking.</p>
+        )}
       </div>
     </div>
   );

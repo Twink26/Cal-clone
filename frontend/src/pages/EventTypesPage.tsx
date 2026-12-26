@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { api } from "../api/client";
+import { api, type LocationType } from "../api/client";
+import { LOCATION_OPTIONS, locationLabel } from "../utils/location";
 
 type EventType = {
   id: number;
@@ -11,6 +12,8 @@ type EventType = {
   afterBuffer?: number;
   minimumNotice?: number;
   hidden?: boolean;
+  locationType?: LocationType | null;
+  location?: string | null;
   enabled?: boolean;
 };
 
@@ -174,6 +177,8 @@ function NewEventModal({
     beforeBuffer: editingEvent?.beforeBuffer ?? 0,
     afterBuffer: editingEvent?.afterBuffer ?? 0,
     minimumNotice: editingEvent?.minimumNotice ?? 120,
+    locationType: (editingEvent?.locationType ?? "") as LocationType | "",
+    location: editingEvent?.location ?? "",
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -182,17 +187,28 @@ function NewEventModal({
 
   const durationValid =
     Number.isInteger(form.duration) && form.duration >= 5 && form.duration <= 720;
+  const locationOption = LOCATION_OPTIONS.find((o) => o.value === form.locationType);
   const canSave =
-    !saving && form.title.trim() !== "" && form.slug !== "" && durationValid;
+    !saving &&
+    form.title.trim() !== "" &&
+    form.slug !== "" &&
+    durationValid &&
+    (!form.locationType || form.location.trim() !== "");
 
   const onSubmit = async () => {
     setError(null);
     setSaving(true);
+    // "No location" is sent as null
+    const body = {
+      ...form,
+      locationType: form.locationType || null,
+      location: form.locationType ? form.location : null,
+    };
     try {
       if (editingEvent) {
-        await api.updateEventType(editingEvent.id, form);
+        await api.updateEventType(editingEvent.id, body);
       } else {
-        await api.createEventType(form);
+        await api.createEventType(body);
       }
       onCreated();
     } catch (e: any) {
@@ -339,6 +355,46 @@ function NewEventModal({
             before or after it.
           </div>
 
+          {/* Location */}
+          <div className="field">
+            <label htmlFor="location-type">Location</label>
+            <select
+              id="location-type"
+              value={form.locationType}
+              onChange={(e) =>
+                setForm({ ...form, locationType: e.target.value as LocationType | "" })
+              }
+            >
+              <option value="">No location</option>
+              {LOCATION_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+          {locationOption && (
+            <div className="field">
+              <label htmlFor="location-detail">
+                {form.locationType === "video"
+                  ? "Video link"
+                  : form.locationType === "phone"
+                    ? "Phone number"
+                    : "Address"}
+              </label>
+              <input
+                id="location-detail"
+                type="text"
+                placeholder={locationOption.placeholder}
+                value={form.location}
+                onChange={(e) => setForm({ ...form, location: e.target.value })}
+              />
+            </div>
+          )}
+          {locationOption && (
+            <div className="buffer-hint">
+              Guests see this after they book, on their confirmation page.
+            </div>
+          )}
+
           {/* Minimum notice */}
           <div className="field">
             <label htmlFor="minimum-notice">Minimum notice</label>
@@ -448,6 +504,8 @@ export function EventTypesPage() {
         beforeBuffer: et.beforeBuffer ?? 0,
         afterBuffer: et.afterBuffer ?? 0,
         minimumNotice: et.minimumNotice ?? 120,
+        locationType: et.locationType ?? null,
+        location: et.location ?? null,
         slug: unique.slice(0, 80),
       });
       await load();
@@ -577,6 +635,9 @@ export function EventTypesPage() {
                     <IconClock />
                     {et.duration}m
                   </div>
+                  {locationLabel(et.locationType) && (
+                    <div className="et-duration-badge">{locationLabel(et.locationType)}</div>
+                  )}
                 </div>
 
                 {/* Right: hidden label (if off) + toggle + action buttons */}

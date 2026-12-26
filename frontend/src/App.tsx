@@ -6,6 +6,7 @@ import { AvailabilityPage } from "./pages/AvailabilityPage";
 import { BookingsPage } from "./pages/BookingsPage";
 import { PublicBookingPage } from "./pages/PublicBookingPage";
 import { BookingConfirmationPage } from "./pages/BookingConfirmationPage";
+import { PublicProfilePage } from "./pages/PublicProfilePage";
 
 export default function App() {
   return (
@@ -46,6 +47,7 @@ export default function App() {
         }
       />
 
+      <Route path="/book" element={<PublicProfilePage />} />
       <Route path="/book/:slug" element={<PublicBookingPage />} />
       <Route path="/booking/:uid" element={<BookingConfirmationPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -1150,6 +1150,112 @@ textarea { resize: vertical; min-height: 80px; }
   .public-card.login-card { margin-top: 24px; }
 }
 
+/* Short cards keep their own height instead of filling the screen */
+.public-card.confirm-card,
+.public-card.profile-card,
+.public-card.login-card { align-self: flex-start; }
+
+/* Public profile page */
+.public-card.profile-card {
+  max-width: 600px;
+  margin-top: 48px;
+  padding: 32px 28px;
+}
+.profile-header { text-align: center; margin-bottom: 24px; }
+.profile-avatar { width: 64px; height: 64px; font-size: 20px; margin: 0 auto 12px; }
+.profile-empty { text-align: center; }
+.profile-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.profile-list li + li { border-top: 1px solid var(--border); }
+.profile-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  transition: background 120ms;
+}
+.profile-item:hover { background: var(--bg-hover); }
+.profile-item:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+.profile-item-text { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.profile-item-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.profile-item-desc { font-size: 13px; color: var(--text-muted); }
+.profile-item-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.profile-item-arrow { color: var(--text-muted); flex-shrink: 0; }
+.public-back {
+  display: inline-block;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.public-back:hover { color: var(--text-primary); }
+@media (max-width: 480px) {
+  .public-card.profile-card { margin-top: 16px; padding: 24px 16px; }
+}
+
+/* Confirmation page: calendar, location and cancel */
+.confirm-reason { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
+.confirm-link { color: var(--text-primary); text-decoration: underline; word-break: break-all; }
+.confirm-calendar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+.confirm-calendar-label { font-size: 13px; color: var(--text-muted); margin-right: 4px; }
+.confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 120ms;
+}
+.confirm-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.confirm-btn:disabled { opacity: 0.5; cursor: default; }
+.confirm-btn.danger { background: #7f1d1d; border-color: #991b1b; color: #fff; }
+.confirm-btn.danger:hover:not(:disabled) { background: #991b1b; }
+.confirm-text-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.confirm-cancel-form { margin-top: 20px; text-align: left; }
+.confirm-cancel-form textarea {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border-input);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+.confirm-cancel-form textarea:focus { outline: none; border-color: var(--border-focus); }
+.confirm-cancel-form .alert-error { margin-top: 10px; }
+.confirm-cancel-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* Bookings page: who cancelled */
+.booking-cancel-note { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+
 /* Booking confirmation */
 .public-card.confirm-card {
   max-width: 520px;

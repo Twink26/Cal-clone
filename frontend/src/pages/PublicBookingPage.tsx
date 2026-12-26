@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api } from "../api/client";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { api, type LocationType } from "../api/client";
 import { MonthCalendar, shiftMonth, todayDate } from "../components/MonthCalendar";
 import { initials } from "../utils/initials";
+import { locationLabel } from "../utils/location";
 
 type EventType = {
   title: string;
@@ -10,6 +11,7 @@ type EventType = {
   duration: number;
   slug: string;
   hostName?: string;
+  locationType?: LocationType | null;
 };
 
 type Slot = {
@@ -128,13 +130,16 @@ export function PublicBookingPage() {
   return (
     <div className="public-shell">
       <div className="public-card">
+        <Link className="public-back" to="/book">← All event types</Link>
         <div className="public-header">
           <div className="avatar-circle">{initials(eventType.hostName)}</div>
           <div>
             <div className="muted-small">{eventType.hostName}</div>
             <h1 className="public-title">{eventType.title}</h1>
             <div className="muted-small">
-              {eventType.duration} min · {timezone}
+              {eventType.duration} min
+              {locationLabel(eventType.locationType) && ` · ${locationLabel(eventType.locationType)}`}
+              {` · ${timezone}`}
             </div>
           </div>
         </div>
