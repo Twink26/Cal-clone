@@ -10,6 +10,7 @@ type Booking = {
   status: string;
   cancelledBy?: "host" | "guest" | null;
   cancelReason?: string | null;
+  rescheduledAt?: string | null;
   eventType: { title: string };
 };
 
@@ -150,6 +151,9 @@ export function BookingsPage() {
                     {b.name}
                     <span className="booking-email">{b.email}</span>
                   </div>
+                  {b.status === "CONFIRMED" && b.rescheduledAt && (
+                    <div className="booking-cancel-note">Rescheduled by the guest</div>
+                  )}
                   {b.status === "CANCELLED" && b.cancelledBy && (
                     <div className="booking-cancel-note">
                       {b.cancelledBy === "guest" ? "Cancelled by the guest" : "Cancelled by you"}

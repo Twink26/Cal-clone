@@ -63,6 +63,7 @@ export type BookingRow = {
   status: BookingStatus;
   cancelledBy: "host" | "guest" | null;
   cancelReason: string | null;
+  rescheduledAt: string | null;
   eventType: { title: string };
 };
 
@@ -110,6 +111,7 @@ export type BookingDetails = {
   status: BookingStatus;
   cancelledBy: "host" | "guest" | null;
   cancelReason: string | null;
+  rescheduledAt: string | null;
   title: string;
   slug: string;
   duration: number;
@@ -165,6 +167,11 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   // 204 No Content has no body to parse
   if (res.status === 204) return undefined as T;
   return res.json();
+}
+
+// When rescheduling, the guest's own booking counts as free time
+function rescheduleParam(uid?: string | null) {
+  return uid ? `&reschedule=${encodeURIComponent(uid)}` : "";
 }
 
 export const api = {
@@ -224,20 +231,21 @@ export const api = {
   // Public booking
   getEventTypePublic: (slug: string) =>
     request<PublicEventType>(`/api/public/event-types/${slug}`),
-  getSlots: (slug: string, date: string, timezone: string) =>
+  getSlots: (slug: string, date: string, timezone: string, reschedule?: string | null) =>
     request<Slot[]>(
-      `/api/public/event-types/${slug}/slots?date=${date}&timezone=${encodeURIComponent(
-        timezone
-      )}`
+      `/api/public/event-types/${slug}/slots?date=${date}&timezone=${encodeURIComponent(timezone)}${rescheduleParam(reschedule)}`
     ),
-  getAvailableDays: (slug: string, month: string, timezone: string) =>
+  getAvailableDays: (slug: string, month: string, timezone: string, reschedule?: string | null) =>
     request<{ days: string[] }>(
-      `/api/public/event-types/${slug}/available-days?month=${month}&timezone=${encodeURIComponent(
-        timezone
-      )}`
+      `/api/public/event-types/${slug}/available-days?month=${month}&timezone=${encodeURIComponent(timezone)}${rescheduleParam(reschedule)}`
     ),
   getBooking: (uid: string) =>
     request<BookingDetails>(`/api/public/bookings/${encodeURIComponent(uid)}`),
+  rescheduleBooking: (uid: string, slot: { start: string; end: string }) =>
+    request<BookingDetails>(`/api/public/bookings/${encodeURIComponent(uid)}/reschedule`, {
+      method: "POST",
+      body: JSON.stringify(slot),
+    }),
   cancelBookingAsGuest: (uid: string, reason: string) =>
     request<BookingDetails>(`/api/public/bookings/${encodeURIComponent(uid)}/cancel`, {
       method: "POST",

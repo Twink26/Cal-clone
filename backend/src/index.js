@@ -241,8 +241,10 @@ function nextDate(date) {
 }
 
 // Open slots starting in [from, to). Working hours and date overrides are read
-// in the host's timezone. eventType must include its user.
-async function findSlots(db, eventType, from, to) {
+// in the host's timezone. eventType must include its user. When a booking is
+// being rescheduled, pass its id as ignoreBookingId so its own time counts
+// as free.
+async function findSlots(db, eventType, from, to, { ignoreBookingId } = {}) {
   const hostTimezone = eventType.user.timezone;
 
   const schedules = await db.availabilitySchedule.findMany({
@@ -264,6 +266,7 @@ async function findSlots(db, eventType, from, to) {
       where: {
         status: "CONFIRMED",
         eventType: { userId: eventType.userId },
+        ...(ignoreBookingId ? { id: { not: ignoreBookingId } } : {}),
         start: {
           lt: addMinutes(
             to,
@@ -779,6 +782,22 @@ app.get("/api/public/profile", async (req, res) => {
   }
 });
 
+// For ?reschedule=<uid>: the id of that guest's booking, if it's a confirmed
+// upcoming booking of this event type. Otherwise undefined, so nothing is
+// ignored.
+async function bookingToIgnore(eventType, uid) {
+  if (typeof uid !== "string" || !uid) return undefined;
+  const booking = await prisma.booking.findUnique({ where: { uid } });
+  if (
+    !booking ||
+    booking.eventTypeId !== eventType.id ||
+    booking.status !== "CONFIRMED"
+  ) {
+    return undefined;
+  }
+  return booking.id;
+}
+
 // Generate available slots for a date in the visitor's timezone
 app.get("/api/public/event-types/:slug/slots", async (req, res) => {
   const { slug } = req.params;
@@ -800,7 +819,8 @@ app.get("/api/public/event-types/:slug/slots", async (req, res) => {
 
     const from = fromZonedTime(`${date}T00:00:00`, timezone);
     const to = fromZonedTime(`${nextDate(date)}T00:00:00`, timezone);
-    res.json(await findSlots(prisma, eventType, from, to));
+    const ignoreBookingId = await bookingToIgnore(eventType, req.query.reschedule);
+    res.json(await findSlots(prisma, eventType, from, to, { ignoreBookingId }));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to compute slots" });
@@ -833,7 +853,8 @@ app.get("/api/public/event-types/:slug/available-days", async (req, res) => {
     const to = fromZonedTime(`${next}-01T00:00:00`, timezone);
     if (to <= new Date()) return res.json({ days: [] });
 
-    const slots = await findSlots(prisma, eventType, from, to);
+    const ignoreBookingId = await bookingToIgnore(eventType, req.query.reschedule);
+    const slots = await findSlots(prisma, eventType, from, to, { ignoreBookingId });
     const days = [
       ...new Set(
         slots.map((slot) => formatInTimeZone(slot.start, timezone, "yyyy-MM-dd"))
@@ -916,6 +937,7 @@ function bookingDetails(booking) {
     status: booking.status,
     cancelledBy: booking.cancelledBy,
     cancelReason: booking.cancelReason,
+    rescheduledAt: booking.rescheduledAt,
     title: booking.eventType.title,
     slug: booking.eventType.slug,
     duration: booking.eventType.duration,
@@ -976,6 +998,59 @@ app.post("/api/public/bookings/:uid/cancel", async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to cancel booking" });
+  }
+});
+
+// The guest moves their booking to a new time. It keeps its uid, so their
+// link keeps working.
+app.post("/api/public/bookings/:uid/reschedule", async (req, res) => {
+  const { start, end } = req.body || {};
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+  if (!start || !end || Number.isNaN(+startDate) || Number.isNaN(+endDate)) {
+    return res.status(400).json({ message: "Invalid start or end time" });
+  }
+
+  try {
+    const booking = await findBookingByUid(req.params.uid);
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+    if (booking.status === "CANCELLED") {
+      return res.status(409).json({ message: "This booking was cancelled, so it can't be moved" });
+    }
+    if (booking.start <= new Date()) {
+      return res.status(409).json({ message: "This meeting has already started" });
+    }
+    if (+booking.start === +startDate) {
+      return res.status(400).json({ message: "That's the time it's already booked for" });
+    }
+    const eventType = booking.eventType;
+    if (eventType.hidden) {
+      return res.status(409).json({ message: "This event isn't taking new times right now" });
+    }
+
+    const moved = await prisma.$transaction(async (tx) => {
+      // Same lock as new bookings, so two requests can't take the same time
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${eventType.userId}::int)`;
+
+      const current = await tx.booking.findUnique({ where: { id: booking.id } });
+      if (current.status !== "CONFIRMED") return null;
+
+      const [slot] = await findSlots(tx, eventType, startDate, new Date(+startDate + 1), {
+        ignoreBookingId: booking.id,
+      });
+      if (!slot || +slot.end !== +endDate) return null;
+
+      return tx.booking.update({
+        where: { id: booking.id },
+        data: { start: startDate, end: endDate, rescheduledAt: new Date() },
+      });
+    });
+
+    if (!moved) return res.status(409).json({ message: "That time is not available" });
+    res.json(bookingDetails(await findBookingByUid(req.params.uid)));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to reschedule booking" });
   }
 });
 

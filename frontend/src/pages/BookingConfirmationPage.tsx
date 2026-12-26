@@ -146,6 +146,16 @@ export function BookingConfirmationPage() {
         </div>
         <h1 className="public-title">{heading}</h1>
         <p className="confirm-sub">{subheading}</p>
+        {!cancelled && booking.rescheduledAt && (
+          <p className="confirm-reason">
+            Moved to this time on{" "}
+            {new Date(booking.rescheduledAt).toLocaleDateString("en-US", {
+              month: "long",
+              day: "numeric",
+            })}
+            .
+          </p>
+        )}
         {cancelled && booking.cancelReason && (
           <p className="confirm-reason">Reason: “{booking.cancelReason}”</p>
         )}
@@ -222,8 +232,15 @@ export function BookingConfirmationPage() {
           ) : (
             <p className="confirm-note">
               Need to make a change?{" "}
+              <Link
+                className="confirm-link"
+                to={`/book/${booking.slug}?reschedule=${booking.uid}`}
+              >
+                Reschedule
+              </Link>{" "}
+              or{" "}
               <button type="button" className="confirm-text-btn" onClick={() => setCancelling(true)}>
-                Cancel this booking
+                cancel this booking
               </button>
             </p>
           ))}

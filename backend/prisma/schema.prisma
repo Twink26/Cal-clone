@@ -83,6 +83,7 @@ model Booking {
   status      BookingStatus @default(CONFIRMED)
   cancelledBy  String?      // "host" or "guest"
   cancelReason String?      // optional note from whoever cancelled
+  rescheduledAt DateTime?   // when the guest last moved it to a new time
   createdAt   DateTime      @default(now())
 }
 

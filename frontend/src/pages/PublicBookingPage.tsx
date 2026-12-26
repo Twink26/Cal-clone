@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, type LocationType } from "../api/client";
+import { api, type BookingDetails, type LocationType } from "../api/client";
 import { MonthCalendar, shiftMonth, todayDate } from "../components/MonthCalendar";
 import { initials } from "../utils/initials";
 import { locationLabel } from "../utils/location";
@@ -44,6 +44,31 @@ export function PublicBookingPage() {
   const timezone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
+  // Rescheduling: /book/<slug>?reschedule=<booking uid>
+  const rescheduleUid = searchParams.get("reschedule");
+  const [rescheduling, setRescheduling] = useState<BookingDetails | null>(null);
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!rescheduleUid) return;
+    api
+      .getBooking(rescheduleUid)
+      .then((booking) => {
+        if (booking.slug !== slug) {
+          setRescheduleError("This booking is for a different event.");
+        } else if (booking.status !== "CONFIRMED") {
+          setRescheduleError("This booking was cancelled, so it can't be moved.");
+        } else if (new Date(booking.start) <= new Date()) {
+          setRescheduleError("This meeting has already started, so it can't be moved.");
+        } else {
+          setRescheduling(booking);
+          setName(booking.name);
+          setEmail(booking.email);
+        }
+      })
+      .catch(() => setRescheduleError("We couldn't find that booking."));
+  }, [rescheduleUid, slug]);
+
   useEffect(() => {
     if (!slug) return;
     api
@@ -57,7 +82,7 @@ export function PublicBookingPage() {
     let current = true;
     setLoadingDays(true);
     api
-      .getAvailableDays(slug, month, timezone)
+      .getAvailableDays(slug, month, timezone, rescheduleUid)
       .then(({ days }) => {
         if (!current) return;
         setAvailableDays(new Set(days));
@@ -76,7 +101,7 @@ export function PublicBookingPage() {
       current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, month, timezone]);
+  }, [slug, month, timezone, rescheduleUid]);
 
   const pickDate = (value: string) => {
     guestPicked.current = true;
@@ -93,19 +118,36 @@ export function PublicBookingPage() {
     setLoadingSlots(true);
     setSelectedSlot(null);
     setError(null);
-    setSearchParams({ date });
+    // Keep ?reschedule= in the address while changing the date
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("date", date);
+        return next;
+      },
+      { replace: true }
+    );
     api
-      .getSlots(slug, date, timezone)
+      .getSlots(slug, date, timezone, rescheduleUid)
       .then((data) => setSlots(data))
       .catch((e) => setError(e.message))
       .finally(() => setLoadingSlots(false));
-  }, [slug, date, timezone, setSearchParams]);
+  }, [slug, date, timezone, rescheduleUid, setSearchParams]);
 
   const onBook = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!slug || !selectedSlot) return;
+    if (rescheduling) {
+      try {
+        await api.rescheduleBooking(rescheduling.uid, selectedSlot);
+        navigate(`/booking/${rescheduling.uid}`);
+      } catch (e: any) {
+        setError(e.message || "Failed to move the booking");
+      }
+      return;
+    }
     try {
-      const booking: any = await api.createBooking(slug, {
+      const booking = await api.createBooking(slug, {
         name,
         email,
         start: selectedSlot.start,
@@ -143,6 +185,33 @@ export function PublicBookingPage() {
             </div>
           </div>
         </div>
+        {rescheduling && (
+          <div className="reschedule-banner">
+            <div>
+              <strong>Rescheduling your booking.</strong> It's now on{" "}
+              {new Date(rescheduling.start).toLocaleString("en-US", {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+              . Pick a new time below.
+            </div>
+            <Link className="confirm-link" to={`/booking/${rescheduling.uid}`}>
+              Keep this time
+            </Link>
+          </div>
+        )}
+        {rescheduleError && (
+          <div className="reschedule-banner error">
+            <div>{rescheduleError}</div>
+            <Link className="confirm-link" to={`/booking/${rescheduleUid}`}>
+              Back to your booking
+            </Link>
+          </div>
+        )}
+        {!rescheduleError && (rescheduleUid ? rescheduling : true) && (
         <div className="public-layout">
           <div className="public-column">
             <h3 className="section-title">Select a date</h3>
@@ -181,16 +250,23 @@ export function PublicBookingPage() {
                   const key = slot.start;
                   const isSelected =
                     selectedSlot && selectedSlot.start === slot.start;
+                  // The guest's current time, when rescheduling
+                  const isCurrent =
+                    !!rescheduling &&
+                    new Date(rescheduling.start).getTime() === new Date(slot.start).getTime();
                   return (
                     <button
                       key={key}
                       type="button"
                       className={`slot-button ${
                         isSelected ? "selected" : ""
-                      }`}
+                      } ${isCurrent ? "current" : ""}`}
+                      disabled={isCurrent}
+                      title={isCurrent ? "Your current time" : undefined}
                       onClick={() => setSelectedSlot(slot)}
                     >
                       {startLocal}
+                      {isCurrent && <span className="slot-current-tag">Current</span>}
                     </button>
                   );
                 })}
@@ -198,13 +274,16 @@ export function PublicBookingPage() {
             )}
           </div>
           <div className="public-column">
-            <h3 className="section-title">Enter details</h3>
+            <h3 className="section-title">
+              {rescheduling ? "Your details" : "Enter details"}
+            </h3>
             <form className="form" onSubmit={onBook}>
               <label className="field">
                 <span>Name</span>
                 <input
                   type="text"
                   required
+                  readOnly={!!rescheduling}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
@@ -214,6 +293,7 @@ export function PublicBookingPage() {
                 <input
                   type="email"
                   required
+                  readOnly={!!rescheduling}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
@@ -224,11 +304,12 @@ export function PublicBookingPage() {
                 type="submit"
                 disabled={!selectedSlot}
               >
-                Confirm booking
+                {rescheduling ? "Confirm new time" : "Confirm booking"}
               </button>
             </form>
           </div>
         </div>
+        )}
       </div>
     </div>
   );
