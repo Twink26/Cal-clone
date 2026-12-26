@@ -83,6 +83,31 @@ const IconInfo = () => (
   </svg>
 );
 
+const IconRemove = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+    <path d="M4 4l8 8M12 4l-8 8" />
+  </svg>
+);
+
+// "09:30" plus 60 -> "10:30"; null if it would pass midnight
+function addToTime(time: string, minutes: number): string | null {
+  const [h, m] = time.split(":").map(Number);
+  const total = h * 60 + m + minutes;
+  if (total > 23 * 60 + 59) return null;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+// The first problem with a day's ranges, or null if they're fine
+function rangeProblem(ranges: { startTime: string; endTime: string }[]): string | null {
+  if (ranges.some((r) => !r.startTime || !r.endTime)) return "fill in every time";
+  if (ranges.some((r) => r.startTime >= r.endTime)) return "each range must end after it starts";
+  const sorted = [...ranges].sort((a, b) => (a.startTime < b.startTime ? -1 : 1));
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].startTime < sorted[i - 1].endTime) return "time ranges overlap";
+  }
+  return null;
+}
+
 function fmt12(val: string): string {
   if (!val) return "";
   const [h, m] = val.split(":").map(Number);
@@ -121,39 +146,85 @@ export function AvailabilityPage() {
   const activeSchedule = schedules.find((s) => s.id === activeScheduleId);
 
   // Subtitle: show active day range + times
-  const activeDays = rules
-    .filter((r) => r)
-    .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+  // A day's ranges in the order they were added, with their place in `rules`
+  const rangesFor = (dayIndex: number) =>
+    rules
+      .map((rule, index) => ({ rule, index }))
+      .filter(({ rule }) => rule.dayOfWeek === dayIndex);
+
+  // Subtitle: the working days, and their hours if every day is the same
   const dayAbbr = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const subtitle = activeDays.length
-    ? `${activeDays.map((r) => dayAbbr[r.dayOfWeek]).join(", ")}, ${fmt12(activeDays[0].startTime)} - ${fmt12(activeDays[0].endTime)}`
+  const workingDays = days.map((_, i) => i).filter((i) => rangesFor(i).length > 0);
+  const hoursText = (i: number) =>
+    rangesFor(i)
+      .map(({ rule }) => rule)
+      .sort((a, b) => (a.startTime < b.startTime ? -1 : 1))
+      .map((r) => `${fmt12(r.startTime)} - ${fmt12(r.endTime)}`)
+      .join(", ");
+  const sameHours =
+    workingDays.length > 0 && workingDays.every((i) => hoursText(i) === hoursText(workingDays[0]));
+  const subtitle = workingDays.length
+    ? `${workingDays.map((i) => dayAbbr[i]).join(", ")}, ${
+        sameHours ? hoursText(workingDays[0]) : "hours vary by day"
+      }`
     : "No days configured";
 
   const toggleDay = (dayIndex: number) => {
-    const existing = rules.filter((r) => r.dayOfWeek === dayIndex);
-    if (existing.length === 0) {
+    if (rangesFor(dayIndex).length === 0) {
       setRules([...rules, { dayOfWeek: dayIndex, startTime: "09:00", endTime: "17:00" }]);
     } else {
       setRules(rules.filter((r) => r.dayOfWeek !== dayIndex));
     }
   };
 
-  const updateRule = (dayIndex: number, field: "startTime" | "endTime", value: string) => {
-    setRules(rules.map((r) => (r.dayOfWeek === dayIndex ? { ...r, [field]: value } : r)));
+  const updateRule = (index: number, field: "startTime" | "endTime", value: string) => {
+    setRules(rules.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
   };
 
-  const copyTimesToAll = (dayIndex: number) => {
-    const src = rules.find((r) => r.dayOfWeek === dayIndex);
-    if (!src) return;
-    setRules(
-      rules.map((r) =>
-        r.dayOfWeek !== dayIndex ? { ...r, startTime: src.startTime, endTime: src.endTime } : r
-      )
-    );
+  // Next range starts an hour after the latest one ends, for an hour
+  const nextRange = (dayIndex: number) => {
+    const latestEnd = rangesFor(dayIndex)
+      .map(({ rule }) => rule.endTime)
+      .sort()
+      .pop();
+    if (!latestEnd) return null;
+    const start = addToTime(latestEnd, 60);
+    const end = start && addToTime(start, 60);
+    return start && end ? { startTime: start, endTime: end } : null;
   };
+
+  const addRange = (dayIndex: number) => {
+    const range = nextRange(dayIndex);
+    if (range) setRules([...rules, { dayOfWeek: dayIndex, ...range }]);
+  };
+
+  const removeRange = (index: number) => {
+    setRules(rules.filter((_, i) => i !== index));
+  };
+
+  // Give every other working day the same ranges as this one
+  const copyTimesToAll = (dayIndex: number) => {
+    const source = rangesFor(dayIndex).map(({ rule }) => rule);
+    if (source.length === 0) return;
+    const others = workingDays.filter((d) => d !== dayIndex);
+    setRules([
+      ...rules.filter((r) => !others.includes(r.dayOfWeek)),
+      ...others.flatMap((d) =>
+        source.map((r) => ({ dayOfWeek: d, startTime: r.startTime, endTime: r.endTime }))
+      ),
+    ]);
+  };
+
+  const dayProblem = (dayIndex: number) =>
+    rangeProblem(rangesFor(dayIndex).map(({ rule }) => rule));
 
   const onSave = async () => {
     if (!activeScheduleId) return;
+    const badDay = days.findIndex((_, i) => dayProblem(i));
+    if (badDay !== -1) {
+      setError(`${days[badDay]}: ${dayProblem(badDay)}`);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -163,7 +234,16 @@ export function AvailabilityPage() {
         name: activeSchedule?.name || "Schedule",
         setDefault: activeSchedule?.isDefault ?? true,
         rules: rules.map(({ id, ...rest }) => rest),
-        overrides: overrides.map(({ id, ...rest }) => rest),
+        // An unblocked date uses the hours shown, 9:00-17:00 unless changed
+        overrides: overrides.map(({ id, ...rest }) =>
+          rest.isBlocked
+            ? rest
+            : {
+                ...rest,
+                startTime: rest.startTime || "09:00",
+                endTime: rest.endTime || "17:00",
+              }
+        ),
       });
     } catch (e: any) {
       setError(e.message);
@@ -331,8 +411,10 @@ export function AvailabilityPage() {
           <div className="weekly-card">
             <div className="weekly-card-inner">
               {days.map((day, index) => {
-                const rule = rules.find((r) => r.dayOfWeek === index);
-                const enabled = !!rule;
+                const ranges = rangesFor(index);
+                const enabled = ranges.length > 0;
+                const problem = enabled ? dayProblem(index) : null;
+                const canAdd = enabled && nextRange(index) !== null;
                 return (
                   <div key={day} className="day-availability-row">
                     {/* Toggle + day name */}
@@ -348,48 +430,68 @@ export function AvailabilityPage() {
                       <span className={`day-name-text${enabled ? "" : " off"}`}>{day}</span>
                     </label>
 
-                    {/* Time inputs or unavailable */}
+                    {/* Time ranges or unavailable */}
                     {enabled ? (
-                      <>
-                        <div className="day-time-inputs">
-                          <input
-                            type="time"
-                            className="time-box"
-                            value={rule!.startTime}
-                            onChange={(e) => updateRule(index, "startTime", e.target.value)}
-                          />
-                          <span className="time-sep">-</span>
-                          <input
-                            type="time"
-                            className="time-box"
-                            value={rule!.endTime}
-                            onChange={(e) => updateRule(index, "endTime", e.target.value)}
-                          />
-                        </div>
+                      <div className="day-ranges">
+                        {ranges.map(({ rule, index: ruleIndex }, position) => (
+                          <div key={ruleIndex} className="day-range">
+                            <div className={`day-time-inputs${problem ? " invalid" : ""}`}>
+                              <input
+                                type="time"
+                                className="time-box"
+                                aria-label={`${day} start time ${position + 1}`}
+                                value={rule.startTime}
+                                onChange={(e) => updateRule(ruleIndex, "startTime", e.target.value)}
+                              />
+                              <span className="time-sep">-</span>
+                              <input
+                                type="time"
+                                className="time-box"
+                                aria-label={`${day} end time ${position + 1}`}
+                                value={rule.endTime}
+                                onChange={(e) => updateRule(ruleIndex, "endTime", e.target.value)}
+                              />
+                            </div>
 
-                        {/* + and copy buttons */}
-                        <div className="day-row-actions">
-                          <button
-                            type="button"
-                            className="day-row-btn"
-                            title="Add another time slot"
-                            onClick={() => {
-                              // extend: add a second rule slot (UI hint)
-                              alert(`Add another slot for ${day}`);
-                            }}
-                          >
-                            <IconPlus />
-                          </button>
-                          <button
-                            type="button"
-                            className="day-row-btn"
-                            title="Copy times to all active days"
-                            onClick={() => copyTimesToAll(index)}
-                          >
-                            <IconCopy />
-                          </button>
-                        </div>
-                      </>
+                            <div className="day-row-actions">
+                              {position === 0 ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="day-row-btn"
+                                    title={canAdd ? "Add another time range" : "No room for another range today"}
+                                    aria-label={`Add another time range on ${day}`}
+                                    disabled={!canAdd}
+                                    onClick={() => addRange(index)}
+                                  >
+                                    <IconPlus />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="day-row-btn"
+                                    title="Copy these times to all working days"
+                                    aria-label={`Copy ${day}'s times to all working days`}
+                                    onClick={() => copyTimesToAll(index)}
+                                  >
+                                    <IconCopy />
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="day-row-btn"
+                                  title="Remove this time range"
+                                  aria-label={`Remove time range ${position + 1} on ${day}`}
+                                  onClick={() => removeRange(ruleIndex)}
+                                >
+                                  <IconRemove />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                        {problem && <div className="day-range-error">{problem}</div>}
+                      </div>
                     ) : (
                       <span className="day-unavailable-text">Unavailable</span>
                     )}
@@ -430,7 +532,12 @@ export function AvailabilityPage() {
                           checked={o.isBlocked}
                           onChange={(e) => {
                             const next = [...overrides];
-                            next[idx] = { ...o, isBlocked: e.target.checked };
+                            next[idx] = {
+                              ...o,
+                              isBlocked: e.target.checked,
+                              startTime: o.startTime || "09:00",
+                              endTime: o.endTime || "17:00",
+                            };
                             setOverrides(next);
                           }}
                         />

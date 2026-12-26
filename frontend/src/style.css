@@ -941,7 +941,7 @@ textarea { resize: vertical; min-height: 80px; }
 }
 
 .day-availability-row {
-  display: flex; align-items: center; gap: 14px;
+  display: flex; align-items: flex-start; gap: 14px;
   padding: 12px 18px;
   border-bottom: 1px solid var(--border-subtle);
   transition: background 120ms;
@@ -951,8 +951,17 @@ textarea { resize: vertical; min-height: 80px; }
 
 .day-switch-label {
   display: flex; align-items: center; gap: 12px;
-  min-width: 130px; cursor: pointer; user-select: none;
+  min-width: 130px; min-height: 30px; cursor: pointer; user-select: none;
 }
+
+.day-ranges { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+.day-range { display: flex; align-items: center; gap: 8px; }
+.day-time-inputs.invalid .time-box { border-color: #b91c1c; }
+.day-range-error { font-size: 12px; color: #f87171; }
+/* Same width with one button or two, so the time boxes line up */
+.day-range .day-row-actions { width: 58px; flex-shrink: 0; margin-left: 0; }
+.day-row-btn:disabled { opacity: 0.35; cursor: default; }
+.day-row-btn:disabled:hover { background: transparent; color: var(--text-faint); }
 
 .day-name-text {
   font-size: 13.5px;
@@ -980,7 +989,7 @@ textarea { resize: vertical; min-height: 80px; }
 .time-box:focus { outline: none; border-color: var(--border-focus); }
 
 .time-sep { color: var(--text-faint); font-size: 13px; }
-.day-unavailable-text { flex: 1; font-size: 13px; color: var(--text-faint); letter-spacing: -0.01em; }
+.day-unavailable-text { flex: 1; font-size: 13px; line-height: 30px; color: var(--text-faint); letter-spacing: -0.01em; }
 
 .day-row-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .day-row-btn {

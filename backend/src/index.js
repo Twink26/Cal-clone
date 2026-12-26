@@ -127,6 +127,65 @@ function checkEventType(body, { creating }) {
   return { data };
 }
 
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DAY_NAMES = [
+  "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+];
+
+// Checks weekly hours and date overrides. A day can have several time
+// ranges, but they must not overlap. Returns an error message or null.
+function availabilityError(rules, overrides) {
+  for (const r of rules) {
+    if (!Number.isInteger(r?.dayOfWeek) || r.dayOfWeek < 0 || r.dayOfWeek > 6) {
+      return "Each time range needs a day from 0 (Sunday) to 6 (Saturday)";
+    }
+    const day = DAY_NAMES[r.dayOfWeek];
+    if (!TIME_PATTERN.test(r.startTime) || !TIME_PATTERN.test(r.endTime)) {
+      return `${day}: times must look like 09:00`;
+    }
+    if (r.startTime >= r.endTime) {
+      return `${day}: each time range must end after it starts`;
+    }
+  }
+
+  for (let day = 0; day < 7; day++) {
+    const ranges = rules
+      .filter((r) => r.dayOfWeek === day)
+      .sort((a, b) => (a.startTime < b.startTime ? -1 : 1));
+    for (let i = 1; i < ranges.length; i++) {
+      if (ranges[i].startTime < ranges[i - 1].endTime) {
+        return `${DAY_NAMES[day]}: time ranges overlap`;
+      }
+    }
+  }
+
+  for (const o of overrides) {
+    if (
+      typeof o?.date !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(o.date) ||
+      Number.isNaN(Date.parse(`${o.date}T00:00:00.000Z`))
+    ) {
+      return "Each date override needs a valid date";
+    }
+    if (typeof o.isBlocked !== "boolean") {
+      return `${o.date}: say whether the day is blocked`;
+    }
+    if (!o.isBlocked) {
+      if (!TIME_PATTERN.test(o.startTime) || !TIME_PATTERN.test(o.endTime)) {
+        return `${o.date}: set the hours for this date`;
+      }
+      if (o.startTime >= o.endTime) {
+        return `${o.date}: the hours must end after they start`;
+      }
+    }
+  }
+  const dates = overrides.map((o) => o.date);
+  const repeated = dates.find((d, i) => dates.indexOf(d) !== i);
+  if (repeated) return `${repeated} has more than one override`;
+
+  return null;
+}
+
 const SLUG_TAKEN = { message: "That URL is already used by another event type" };
 const EVENT_TYPE_NOT_FOUND = { message: "Event type not found" };
 
@@ -380,6 +439,8 @@ app.post("/api/availability", async (req, res) => {
   if (!Array.isArray(overrides)) {
     return res.status(400).json({ message: "overrides must be an array" });
   }
+  const invalid = availabilityError(rules, overrides);
+  if (invalid) return res.status(400).json({ message: invalid });
 
   try {
     if (timezone) {
