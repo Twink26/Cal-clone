@@ -111,6 +111,16 @@ Key endpoints:
 - `GET /api/public/event-types/:slug/slots?date=YYYY-MM-DD&timezone=Area/City`
 - `POST /api/public/event-types/:slug/book`
 
+### Running the tests
+
+From `backend/`:
+
+```bash
+npm test
+```
+
+The tests check how open times are worked out (timezones, daylight saving, buffers, minimum notice, several ranges a day, date overrides) and the public booking, rescheduling and cancelling requests. They use an in-memory fake database, so they don't need Postgres and never change real data.
+
 ### 6. Run the frontend
 
 From `frontend/`:
